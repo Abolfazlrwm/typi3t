@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import subprocess
 import sys
 import threading
 import time
@@ -45,6 +46,14 @@ def _client(config: ClientConfig) -> VoiceClient:
         token=config.token,
         client_version=__version__,
     )
+
+
+def settings_command(config: str | None) -> list[str]:
+    """Command that opens the settings window as its own process."""
+    path = str(config or config_path())
+    if getattr(sys, "frozen", False):
+        return [sys.executable, "--config", path, "settings"]
+    return [sys.executable, "-m", "typi3t_client", "--config", path, "settings"]
 
 
 def _cmd_config(args: argparse.Namespace) -> int:
@@ -406,6 +415,13 @@ def _cmd_run(args: argparse.Namespace) -> int:
         if overlay is not None and text:
             overlay.show("recording", text)
 
+    def open_settings() -> None:
+        command = settings_command(args.config)
+        try:
+            subprocess.Popen(command)
+        except OSError as exc:  # noqa: BLE001 - tray action must not crash
+            print("[settings] %s" % exc, file=sys.stderr)
+
     app = DictationApp(
         config,
         client=client,
@@ -450,7 +466,12 @@ def _cmd_run(args: argparse.Namespace) -> int:
         try:
             from .tray import start_tray
 
-            tray = start_tray(controller, lambda: shutdown(), log=print)
+            tray = start_tray(
+                controller,
+                lambda: shutdown(),
+                log=print,
+                on_settings=open_settings,
+            )
         except Exception as exc:  # noqa: BLE001 - tray is optional
             print("[tray] %s" % exc, file=sys.stderr)
 

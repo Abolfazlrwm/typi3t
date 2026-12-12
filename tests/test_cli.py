@@ -135,6 +135,16 @@ class CliTests(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("diarization", err.getvalue())
 
+    def test_settings_command_spawns_the_same_client(self):
+        sys.path.insert(0, str(ROOT / "clients" / "windows"))
+        from typi3t_client.cli import settings_command
+
+        command = settings_command("C:/cfg.json")
+        self.assertIn("-m", command)
+        self.assertIn("typi3t_client", command)
+        self.assertEqual(command[-1], "settings")
+        self.assertIn("C:/cfg.json", command)
+
 
 if __name__ == "__main__":
     unittest.main()

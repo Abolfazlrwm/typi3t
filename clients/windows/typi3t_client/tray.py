@@ -41,7 +41,7 @@ def _make_image(color: str):
     return image
 
 
-def start_tray(controller, on_quit, log=print) -> TrayHandle | None:
+def start_tray(controller, on_quit, log=print, on_settings=None) -> TrayHandle | None:
     """Start a tray icon in a background thread; ``None`` when deps are missing."""
     try:
         import pystray
@@ -53,17 +53,23 @@ def start_tray(controller, on_quit, log=print) -> TrayHandle | None:
     def toggle(_icon=None, _item=None) -> None:
         controller.request_toggle()
 
+    def settings(_icon=None, _item=None) -> None:
+        if on_settings is not None:
+            on_settings()
+
     def quit_(_icon=None, _item=None) -> None:
         on_quit()
+
+    items = [pystray.MenuItem("شروع/توقف دیکته", toggle, default=True)]
+    if on_settings is not None:
+        items.append(pystray.MenuItem("تنظیمات…", settings))
+    items.append(pystray.MenuItem("خروج", quit_))
 
     icon = pystray.Icon(
         "typi3t",
         _make_image(STATE_COLORS["idle"]),
         "typi3t",
-        menu=pystray.Menu(
-            pystray.MenuItem("شروع/توقف دیکته", toggle, default=True),
-            pystray.MenuItem("خروج", quit_),
-        ),
+        menu=pystray.Menu(*items),
     )
 
     def runner() -> None:

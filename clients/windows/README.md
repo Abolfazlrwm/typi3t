@@ -276,7 +276,8 @@ python -m typi3t_client run --mode toggle
   پس فوکوس فیلد فعال را نمی‌دزدد و کلیک‌ها از رویش رد می‌شوند.
 - نوار سادهٔ قبلی با Tk هنوز هست: `run --overlay-style tk` یا `"overlay_style": "tk"`
   در `client.json`. اگر Pillow/numpy نبود یا pill ساخته نشد، خودکار به Tk برمی‌گردد.
-- tray اختیاری است (نیازمند `pystray` + `Pillow`): کلیک → شروع/توقف، منوی «خروج».
+- tray اختیاری است (نیازمند `pystray` + `Pillow`): کلیک → شروع/توقف، منوی «تنظیمات…»
+  و «خروج».
 - خروج بدون tray: هات‌کی `ctrl+alt+shift+q`.
 - غیرفعال‌کردن: `run --no-overlay` / `run --no-tray` / `run --no-quit-hotkey`.
 
@@ -289,6 +290,9 @@ python -m typi3t_client settings
 # داخل بستهٔ نصب‌شده:
 typi3t.exe settings
 ```
+
+از tray هم می‌شود: راست‌کلیک روی آیکون typi3t → «تنظیمات…». نصب‌کننده یک میان‌بر
+«تنظیمات typi3t» در منوی Start هم می‌سازد.
 
 سه زبانه دارد: **موتور و مدل** (Shenava/tinyasr، مسیرها، beam و زبان)، **دیکته و نمایش**
 (هات‌کی، حالت، تزریق، pill/tk، streaming، preview)، **میکروفن و سیستم** (انتخاب دستگاه،

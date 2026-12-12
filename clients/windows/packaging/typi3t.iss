@@ -40,6 +40,7 @@ Source: "..\..\..\dist\typi3t\*"; DestDir: "{app}"; Flags: recursesubdirs create
 
 [Icons]
 Name: "{group}\{#AppName}"; Filename: "{app}\{#AppExe}"
+Name: "{group}\تنظیمات typi3t"; Filename: "{app}\{#AppExe}"; Parameters: "settings"
 Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; Tasks: desktopicon
 
 [Run]
