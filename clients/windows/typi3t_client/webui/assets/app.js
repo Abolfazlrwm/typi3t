@@ -1,0 +1,903 @@
+/* typi3t web shell — no framework, no CDN. */
+(function () {
+  "use strict";
+
+  const PAGE_META = {
+    home: { title: "دیکته", sub: "دیکتهٔ فارسی آفلاین، در محل نشانگر" },
+    studio: { title: "استودیو", sub: "فایل صوتی → متن ویرایش‌شده" },
+    translate: { title: "ترجمه", sub: "متنی و شنیداری، با provider قابل انتخاب" },
+    models: { title: "مدل‌ها", sub: "وضعیت فایل‌های محلی و مسیرها" },
+    settings: { title: "تنظیمات", sub: "موتور، دیکته، صدا و دیکشنری" },
+  };
+
+  const ICONS = {
+    mic: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/><path d="M12 18v3"/></svg>',
+    chip: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 3v3M15 3v3M9 18v3M15 18v3M3 9h3M3 15h3M18 9h3M18 15h3"/></svg>',
+    speaker: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 10v4h4l5 4V6L8 10H4Z"/><path d="M16 9a4 4 0 0 1 0 6"/><path d="M18.5 6.5a8 8 0 0 1 0 11"/></svg>',
+    core: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v3M12 18v3M3 12h3M18 12h3"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.4"/></svg>',
+  };
+
+  const BACKENDS = { shenava: "Shenava", tinyasr: "tinyasr", fake: "آزمایشی" };
+  const SOURCES = { microphone: "میکروفن", system: "صدای سیستم" };
+  const PROFILES = { normal: "عادی", classroom: "کلاس درس" };
+  const MODES = { "push-to-talk": "نگه‌داشتن", toggle: "تغییر وضعیت" };
+
+  const state = {
+    page: "home",
+    values: null,
+    meta: null,
+    devices: [],
+    deviceDefault: null,
+    deviceError: "",
+    models: null,
+    replacements: {},
+    dirty: false,
+    hotkeyCapture: false,
+    pingFailures: 0,
+    warnedOffline: false,
+  };
+
+  let busyCount = 0;
+  let checkTimer = null;
+
+  // ── tiny helpers ───────────────────────────────────────────
+  const $ = (selector, root) => (root || document).querySelector(selector);
+  const $$ = (selector, root) => Array.from((root || document).querySelectorAll(selector));
+
+  function escapeHtml(value) {
+    return String(value == null ? "" : value)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
+  }
+
+  function escapeAttr(value) {
+    return escapeHtml(value);
+  }
+
+  function prettyKey(part) {
+    const key = String(part || "").toLowerCase();
+    const names = {
+      ctrl: "Ctrl", control: "Ctrl", alt: "Alt", shift: "Shift", win: "Win",
+      meta: "Win", space: "Space", enter: "Enter", escape: "Esc", esc: "Esc",
+      backspace: "Backspace", delete: "Delete", insert: "Insert", tab: "Tab",
+      pageup: "PgUp", pagedown: "PgDn", home: "Home", end: "End",
+      left: "←", right: "→", up: "↑", down: "↓",
+    };
+    if (names[key]) return names[key];
+    if (/^f\d{1,2}$/.test(key)) return key.toUpperCase();
+    return key.length === 1 ? key.toUpperCase() : key;
+  }
+
+  function prettyHotkey(spec) {
+    const parts = String(spec || "").split("+").filter(Boolean);
+    return parts.length ? parts.map(prettyKey).join(" + ") : "—";
+  }
+
+  function formatBytes(bytes) {
+    const value = Number(bytes || 0);
+    if (!value) return "۰";
+    const units = ["بایت", "کیلوبایت", "مگابایت", "گیگابایت"];
+    let index = 0;
+    let size = value;
+    while (size >= 1024 && index < units.length - 1) {
+      size /= 1024;
+      index += 1;
+    }
+    const text = new Intl.NumberFormat("fa-IR", {
+      maximumFractionDigits: size < 10 ? 1 : 0,
+    }).format(size);
+    return text + " " + units[index];
+  }
+
+  function radioValue(name) {
+    const input = document.querySelector('input[name="' + name + '"]:checked');
+    return input ? input.value : "";
+  }
+
+  function setRadio(name, value) {
+    $$('input[name="' + name + '"]').forEach((input) => {
+      input.checked = input.value === value;
+    });
+  }
+
+  function setStatus(selector, message, kind) {
+    const node = $(selector);
+    if (!node) return;
+    node.textContent = message;
+    node.className = "status-line" + (kind ? " " + kind : "");
+  }
+
+  function toast(message, kind, timeout) {
+    const box = $("#toasts");
+    const node = document.createElement("div");
+    node.className = "toast " + (kind || "info");
+    node.textContent = message;
+    box.appendChild(node);
+    const delay = timeout === undefined ? 4200 : timeout;
+    if (delay > 0) {
+      setTimeout(() => {
+        node.classList.add("out");
+        setTimeout(() => node.remove(), 220);
+      }, delay);
+    }
+  }
+
+  function setBusy(on) {
+    busyCount = Math.max(0, busyCount + (on ? 1 : -1));
+    $("#busy").classList.toggle("hidden", busyCount === 0);
+  }
+
+  async function api(path, options) {
+    const opts = options || {};
+    const init = { method: opts.method || "GET", headers: {}, cache: "no-store" };
+    if (opts.body !== undefined) {
+      init.method = opts.method || "POST";
+      init.headers["Content-Type"] = "application/json";
+      init.body = JSON.stringify(opts.body);
+    }
+    const response = await fetch(path, init);
+    let data = {};
+    try {
+      data = await response.json();
+    } catch (error) {
+      data = {};
+    }
+    if (!response.ok) {
+      throw new Error(data.error || "HTTP " + response.status);
+    }
+    return data;
+  }
+
+  // ── routing ────────────────────────────────────────────────
+  function showPage(page, updateUrl) {
+    if (!PAGE_META[page]) page = "home";
+    state.page = page;
+    $$(".nav-item").forEach((item) => {
+      item.classList.toggle("active", item.dataset.page === page);
+    });
+    $$(".page").forEach((section) => {
+      section.classList.toggle("active", section.id === "page-" + page);
+    });
+    $("#page-title").textContent = PAGE_META[page].title;
+    $("#page-sub").textContent = PAGE_META[page].sub;
+    document.title = "typi3t — " + PAGE_META[page].title;
+    if (updateUrl !== false) {
+      const url = new URL(location.href);
+      if (page === "home") url.searchParams.delete("page");
+      else url.searchParams.set("page", page);
+      history.replaceState(null, "", url);
+    }
+    window.scrollTo(0, 0);
+    if (page === "models" && !state.models) refreshModels();
+  }
+
+  // ── config ─────────────────────────────────────────────────
+  function markDirty(dirty) {
+    state.dirty = !!dirty;
+    $("#dirty-dot").classList.toggle("dirty", state.dirty);
+    $("#save-state").textContent = state.dirty
+      ? "تغییرات ذخیره نشده"
+      : "تغییرات ذخیره شده است";
+  }
+
+  function applyConfig(payload) {
+    state.values = payload.values || {};
+    state.meta = payload.meta || {};
+    state.replacements = Object.assign({}, state.values.replacements || {});
+    const values = state.values;
+    const meta = state.meta;
+
+    $("#version").textContent = meta.version || "0.1.0";
+    setRadio("backend", values.backend || "shenava");
+    setRadio("hotkey_mode", values.hotkey_mode || "push-to-talk");
+    setRadio("capture_source", values.capture_source || "microphone");
+
+    const modelDir =
+      values.model_dir || (meta.shenava && meta.shenava.ok ? meta.shenava.path : "");
+    const tinyDir =
+      values.tinyasr_dir || (meta.tinyasr && meta.tinyasr.ok ? meta.tinyasr.path : "");
+
+    $("#model_dir").value = modelDir || "";
+    $("#tinyasr_dir").value = tinyDir || "";
+    $("#tinyasr_beam").value = values.tinyasr_beam == null ? 4 : values.tinyasr_beam;
+    $("#tinyasr_langs").value = values.tinyasr_langs || "fa";
+    $("#hotkey").value = values.hotkey || "";
+    $("#language").value = values.language || "fa";
+    $("#inject_method").value = values.inject_method || "sendinput";
+    $("#overlay_style").value = values.overlay_style || "pill";
+    $("#streaming").checked = !!values.streaming;
+    $("#preview").checked = !!values.preview;
+    $("#prefer_wasapi").checked = !!values.prefer_wasapi;
+    $("#profile").value = values.profile || "normal";
+    $("#autostart").checked = !!meta.autostart;
+
+    renderHotkeyChips(values.hotkey);
+    updateEngineHint();
+    updateSourceUi();
+    renderDevices();
+    renderRules();
+    renderHomeStats();
+    updateCoreState(meta.core_running);
+    checkPaths();
+    markDirty(false);
+  }
+
+  function renderHotkeyChips(spec) {
+    const box = $("#hero-hotkey");
+    const parts = String(spec || "").split("+").filter(Boolean);
+    if (!parts.length) {
+      box.innerHTML = "";
+      return;
+    }
+    box.innerHTML = parts
+      .map(
+        (part, index) =>
+          '<span class="key">' +
+          escapeHtml(prettyKey(part)) +
+          "</span>" +
+          (index < parts.length - 1 ? '<span class="plus">+</span>' : "")
+      )
+      .join("");
+  }
+
+  function renderHomeStats() {
+    if (!state.values) return;
+    const values = state.values;
+    const meta = state.meta || {};
+    const engineOk =
+      values.backend === "shenava"
+        ? !!(meta.shenava && meta.shenava.ok)
+        : values.backend === "tinyasr"
+        ? !!(meta.tinyasr && meta.tinyasr.ok)
+        : true;
+
+    const stats = [
+      {
+        icon: "mic",
+        label: "هات‌کی",
+        value: prettyHotkey(values.hotkey),
+        note: MODES[values.hotkey_mode] || "نگه‌داشتن",
+      },
+      {
+        icon: "chip",
+        label: "موتور تشخیص",
+        value: BACKENDS[values.backend] || values.backend,
+        note: engineOk ? "مدل آماده است" : "مدل پیدا نشد",
+        noteClass: engineOk ? "ok" : "warn",
+      },
+      {
+        icon: "speaker",
+        label: "منبع صدا",
+        value: SOURCES[values.capture_source] || values.capture_source,
+        note: PROFILES[values.profile] || values.profile,
+      },
+      {
+        icon: "core",
+        label: "هستهٔ محلی",
+        value: meta.core_running ? "فعال" : "خاموش",
+        note: meta.core_running ? "آمادهٔ دیکته" : "با اجرای typi3t روشن می‌شود",
+        noteClass: meta.core_running ? "ok" : "warn",
+      },
+    ];
+
+    $("#home-stats").innerHTML = stats
+      .map(
+        (stat) =>
+          '<article class="card stat">' +
+          '<div class="stat-top">' +
+          ICONS[stat.icon] +
+          "<span>" +
+          escapeHtml(stat.label) +
+          "</span></div>" +
+          '<div class="stat-value" dir="auto">' +
+          escapeHtml(stat.value) +
+          "</div>" +
+          '<div class="stat-note ' +
+          (stat.noteClass || "") +
+          '">' +
+          escapeHtml(stat.note) +
+          "</div></article>"
+      )
+      .join("");
+  }
+
+  function updateCoreState(running) {
+    const box = $("#core-state");
+    box.classList.toggle("ok", !!running);
+    box.classList.toggle("off", !running);
+    $("#core-state-text").textContent = running ? "هسته فعال است" : "هسته خاموش است";
+  }
+
+  function updateEngineHint() {
+    const backend = radioValue("backend");
+    const hints = {
+      shenava:
+        "Shenava موتور پیش‌فرض فارسی است؛ مدل ۴۳۸ مگابایتی همراه برنامه نصب می‌شود.",
+      tinyasr:
+        "tinyasr سبک‌تر و سریع‌تر است، اما مجوز GPL-3.0 دارد و در بستهٔ نصب نیست.",
+      fake: "backend آزمایشی برای بررسی رابط؛ هیچ تشخیص واقعی انجام نمی‌شود.",
+    };
+    $("#engine-hint").textContent = hints[backend] || "";
+  }
+
+  function updateSourceUi() {
+    const system = radioValue("capture_source") === "system";
+    $("#device").disabled = system;
+    $("#devices-refresh").disabled = system;
+    $("#source-hint").textContent = system
+      ? "صدای بلندگوها ضبط می‌شود (WASAPI loopback)؛ مناسب کلاس و جلسهٔ آنلاین."
+      : "صدای میکروفن ضبط می‌شود؛ دستگاه را از فهرست زیر انتخاب کن.";
+  }
+
+  // ── devices ────────────────────────────────────────────────
+  function renderDevices() {
+    const select = $("#device");
+    if (!select) return;
+    const values = state.values || {};
+    const wantedKey = values.device_key || "";
+    const wantedIndex = values.device;
+
+    const options = ['<option value="">خودکار (پیش‌فرض ویندوز)</option>'];
+    if (state.deviceError) {
+      options.push(
+        '<option value="" disabled>(' +
+          escapeHtml(state.deviceError) +
+          ")</option>"
+      );
+    }
+    state.devices.forEach((device) => {
+      const marker =
+        device.index === state.deviceDefault ? " — پیش‌فرض" : "";
+      options.push(
+        '<option value="' +
+          device.index +
+          '" data-key="' +
+          escapeAttr(device.key) +
+          '">[' +
+          device.index +
+          "] " +
+          escapeHtml(device.name || "?") +
+          marker +
+          " (" +
+          escapeHtml(device.host_api || "?") +
+          ")</option>"
+      );
+    });
+    select.innerHTML = options.join("");
+
+    let selected = "";
+    if (wantedKey) {
+      const match = state.devices.find((device) => device.key === wantedKey);
+      if (match) selected = String(match.index);
+    }
+    if (!selected && wantedIndex !== null && wantedIndex !== undefined && wantedIndex !== "") {
+      selected = String(wantedIndex);
+    }
+    select.value = selected;
+  }
+
+  function selectedDeviceKey() {
+    const select = $("#device");
+    if (!select || !select.value) return "";
+    const option = select.selectedOptions[0];
+    return option ? option.dataset.key || "" : "";
+  }
+
+  async function loadDevices() {
+    try {
+      const data = await api("/api/devices");
+      state.devices = data.devices || [];
+      state.deviceDefault = data.default == null ? null : data.default;
+      state.deviceError = data.ok ? "" : data.error || "دستگاه‌ها خوانده نشدند";
+    } catch (error) {
+      state.devices = [];
+      state.deviceError = error.message;
+    }
+    renderDevices();
+  }
+
+  async function probeSource() {
+    const source = radioValue("capture_source") || "microphone";
+    const body = { source: source };
+    if (source === "microphone") {
+      const value = $("#device").value;
+      body.device = value === "" ? null : Number(value);
+    }
+    const meter = $("#probe-meter");
+    meter.className = "meter";
+    meter.firstElementChild.style.width = "10%";
+    setStatus(
+      "#probe-status",
+      source === "system"
+        ? "در حال تست صدای سیستم… یک صدا پخش کن."
+        : "در حال تست میکروفن… یک لحظه صحبت کن."
+    );
+    try {
+      const result = await api("/api/probe", { body: body });
+      const level = Number(result.level || 0);
+      meter.firstElementChild.style.width =
+        Math.max(4, Math.min(100, Math.round(level * 100))) + "%";
+      meter.classList.add(result.good ? "good" : "bad");
+      setStatus(
+        "#probe-status",
+        result.label +
+          ": اوج صدا " +
+          level.toFixed(3) +
+          " — " +
+          (result.good ? "خوب" : "کم بود؛ دستگاه یا پخش صدا را بررسی کن."),
+        result.good ? "ok" : "warn"
+      );
+    } catch (error) {
+      meter.classList.add("bad");
+      setStatus("#probe-status", "تست نشد: " + error.message, "bad");
+    }
+  }
+
+  // ── model checks ───────────────────────────────────────────
+  function scheduleCheck() {
+    clearTimeout(checkTimer);
+    checkTimer = setTimeout(checkPaths, 450);
+  }
+
+  async function checkPaths() {
+    const model = $("#model_dir").value.trim();
+    const tiny = $("#tinyasr_dir").value.trim();
+    try {
+      const result = await api("/api/check", {
+        body: { model_dir: model, tinyasr_dir: tiny },
+      });
+      setStatus(
+        "#model-status",
+        result.shenava_ok
+          ? "مدل Shenava سالم است (model.onnx + tokens.txt)."
+          : "model.onnx یا tokens.txt پیدا نشد.",
+        result.shenava_ok ? "ok" : "bad"
+      );
+      setStatus(
+        "#tinyasr-status",
+        result.tinyasr_ok
+          ? "فایل‌های tinyasr کامل هستند."
+          : "tinyasr.dll، en-fa.tzf یا silero_vad.onnx پیدا نشد.",
+        result.tinyasr_ok ? "ok" : "bad"
+      );
+    } catch (error) {
+      setStatus("#model-status", "بررسی ممکن نشد: " + error.message, "bad");
+    }
+  }
+
+  // ── models page ────────────────────────────────────────────
+  async function refreshModels() {
+    try {
+      const data = await api("/api/models");
+      state.models = data;
+      renderModels(data);
+    } catch (error) {
+      $("#model-cards").innerHTML =
+        '<div class="card"><p class="hint">مدل‌ها خوانده نشدند: ' +
+        escapeHtml(error.message) +
+        "</p></div>";
+    }
+  }
+
+  function renderModels(data) {
+    const cards = [
+      {
+        key: "shenava",
+        title: "Shenava",
+        role: "موتور پیش‌فرض فارسی",
+        hint: "model.onnx + tokens.txt",
+        info: data.shenava,
+      },
+      {
+        key: "tinyasr",
+        title: "tinyasr",
+        role: "اختیاری · fa/en · GPL-3.0",
+        hint: "tinyasr.dll + en-fa.tzf + silero_vad.onnx",
+        info: data.tinyasr,
+      },
+      {
+        key: "diarization",
+        title: "دیاریزیشن",
+        role: "pyannote + CAM++",
+        hint: "segmentation.onnx + embedding.onnx",
+        info: data.diarization,
+      },
+    ];
+
+    $("#model-cards").innerHTML = cards
+      .map((card) => {
+        const info = card.info || {};
+        let badge = '<span class="badge idle">نصب نشده</span>';
+        if (info.ok) badge = '<span class="badge ok">آماده</span>';
+        else if (info.exists) badge = '<span class="badge bad">ناقص</span>';
+        return (
+          '<article class="card model-card">' +
+          '<div class="model-head"><div>' +
+          '<div class="model-name">' +
+          escapeHtml(card.title) +
+          "</div>" +
+          '<div class="model-role">' +
+          escapeHtml(card.role) +
+          "</div></div>" +
+          badge +
+          "</div>" +
+          '<div class="model-path">' +
+          escapeHtml(info.path || "—") +
+          "</div>" +
+          '<div class="model-meta"><span>' +
+          (info.bytes ? formatBytes(info.bytes) : "—") +
+          "</span><span>" +
+          escapeHtml(card.hint) +
+          "</span></div>" +
+          '<div class="model-actions"><button type="button" class="btn ghost small" data-open-folder="' +
+          card.key +
+          '">باز کردن پوشه</button></div>' +
+          "</article>"
+        );
+      })
+      .join("");
+  }
+
+  async function openFolder(key) {
+    try {
+      await api("/api/open-folder", { body: { key: key } });
+    } catch (error) {
+      toast("پوشه باز نشد: " + error.message, "error");
+    }
+  }
+
+  // ── rules ──────────────────────────────────────────────────
+  function renderRules() {
+    const entries = Object.entries(state.replacements || {});
+    const box = $("#rules");
+    if (!entries.length) {
+      box.innerHTML =
+        '<div class="empty">هنوز قاعده‌ای ثبت نشده است. اولین اسم یا اصطلاح را اضافه کن.</div>';
+      return;
+    }
+    box.innerHTML = entries
+      .map(
+        ([heard, fixed]) =>
+          '<div class="rule-row">' +
+          '<span class="rule-heard" title="' +
+          escapeAttr(heard) +
+          '">' +
+          escapeHtml(heard) +
+          "</span>" +
+          '<span class="rule-arrow">←</span>' +
+          '<span class="rule-fixed" title="' +
+          escapeAttr(fixed) +
+          '">' +
+          escapeHtml(fixed || "—") +
+          "</span>" +
+          '<button type="button" class="icon-btn" title="حذف" data-rule="' +
+          encodeURIComponent(heard) +
+          '">×</button></div>'
+      )
+      .join("");
+  }
+
+  function addRule() {
+    const heard = $("#rule-heard").value.trim();
+    const fixed = $("#rule-fixed").value.trim();
+    if (!heard) {
+      toast("عبارت شنیده‌شده خالی است.", "warn");
+      $("#rule-heard").focus();
+      return;
+    }
+    state.replacements[heard] = fixed;
+    $("#rule-heard").value = "";
+    $("#rule-fixed").value = "";
+    $("#rule-heard").focus();
+    renderRules();
+    markDirty(true);
+  }
+
+  // ── hotkey capture ─────────────────────────────────────────
+  function startHotkeyCapture() {
+    state.hotkeyCapture = true;
+    $("#hotkey").classList.add("capturing");
+    const button = $("#hotkey-capture");
+    button.textContent = "کلیدها را بزن…";
+    button.classList.add("primary");
+  }
+
+  function stopHotkeyCapture() {
+    state.hotkeyCapture = false;
+    $("#hotkey").classList.remove("capturing");
+    const button = $("#hotkey-capture");
+    button.textContent = "ضبط کلید";
+    button.classList.remove("primary");
+  }
+
+  function normalizeKey(raw) {
+    const key = String(raw || "").toLowerCase();
+    if (["control", "ctrl", "alt", "altgraph", "shift", "meta", "os", "win"].includes(key)) {
+      return undefined; // modifier only: keep waiting
+    }
+    const names = {
+      " ": "space",
+      spacebar: "space",
+      esc: "escape",
+      escape: "escape",
+      return: "enter",
+      enter: "enter",
+      tab: "tab",
+      backspace: "backspace",
+      insert: "insert",
+      delete: "delete",
+      del: "delete",
+      home: "home",
+      end: "end",
+      pageup: "pageup",
+      pagedown: "pagedown",
+      arrowup: "up",
+      arrowdown: "down",
+      arrowleft: "left",
+      arrowright: "right",
+    };
+    if (names[key]) return names[key];
+    if (/^f([1-9]|1[0-9]|2[0-4])$/.test(key)) return key;
+    if (/^[a-z]$/.test(key)) return key;
+    if (/^[0-9]$/.test(key)) return key;
+    return null; // unsupported by the backend parser
+  }
+
+  // ── save / close ───────────────────────────────────────────
+  function readForm() {
+    return {
+      backend: radioValue("backend"),
+      model_dir: $("#model_dir").value.trim(),
+      tinyasr_dir: $("#tinyasr_dir").value.trim(),
+      tinyasr_beam: Number($("#tinyasr_beam").value || 4),
+      tinyasr_langs: $("#tinyasr_langs").value.trim() || "fa",
+      hotkey: $("#hotkey").value.trim(),
+      hotkey_mode: radioValue("hotkey_mode"),
+      language: $("#language").value.trim() || "fa",
+      inject_method: $("#inject_method").value,
+      overlay_style: $("#overlay_style").value,
+      streaming: $("#streaming").checked,
+      preview: $("#preview").checked,
+      capture_source: radioValue("capture_source") || "microphone",
+      device: $("#device").value === "" ? null : Number($("#device").value),
+      device_key: selectedDeviceKey(),
+      prefer_wasapi: $("#prefer_wasapi").checked,
+      profile: $("#profile").value,
+      replacements: Object.assign({}, state.replacements),
+      autostart: $("#autostart").checked,
+    };
+  }
+
+  async function saveSettings() {
+    if (!state.values) return;
+    const payload = readForm();
+    setBusy(true);
+    try {
+      const result = await api("/api/config", { body: payload });
+      applyConfig(result);
+      if (result.meta) renderModelsFromMeta(result.meta);
+      toast(result.message || "ذخیره شد.", "success");
+      (result.warnings || []).forEach((warning) => toast(warning, "warn", 7000));
+    } catch (error) {
+      toast("ذخیره نشد: " + error.message, "error", 9000);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function renderModelsFromMeta(meta) {
+    if (!state.models) return;
+    state.models.shenava = meta.shenava;
+    state.models.tinyasr = meta.tinyasr;
+    renderModels(state.models);
+  }
+
+  async function browseField(name) {
+    const input = document.querySelector('[name="' + name + '"]');
+    if (!input) return;
+    setBusy(true);
+    try {
+      toast("پنجرهٔ انتخاب پوشه باز شد؛ اگر دیده نشد Alt+Tab بزن.", "info", 3500);
+      const result = await api("/api/browse", {
+        body: { initial: input.value.trim() },
+      });
+      if (result.path) {
+        input.value = result.path;
+        markDirty(true);
+        scheduleCheck();
+      }
+    } catch (error) {
+      toast("انتخاب پوشه ممکن نشد: " + error.message, "error");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function closeShell() {
+    setBusy(true);
+    $("#save-state").textContent = "در حال بستن…";
+    try {
+      await api("/api/quit", { body: {} });
+    } catch (error) {
+      /* the server may drop the socket while closing */
+    }
+    setTimeout(() => window.close(), 250);
+  }
+
+  // ── heartbeat ──────────────────────────────────────────────
+  function startHeartbeat() {
+    setInterval(async () => {
+      try {
+        await api("/api/ping");
+        state.pingFailures = 0;
+        state.warnedOffline = false;
+        if (state.meta) updateCoreState(state.meta.core_running);
+      } catch (error) {
+        state.pingFailures += 1;
+        updateCoreState(false);
+        $("#core-state-text").textContent = "اتصال قطع شد";
+        if (state.pingFailures >= 3 && !state.warnedOffline) {
+          state.warnedOffline = true;
+          toast("ارتباط با سرویس محلی قطع شد. پنجره را ببند و دوباره باز کن.", "error", 0);
+        }
+      }
+    }, 5000);
+  }
+
+  // ── events ─────────────────────────────────────────────────
+  function bindEvents() {
+    document.addEventListener("click", (event) => {
+      const pageButton = event.target.closest("[data-page]");
+      if (pageButton) {
+        showPage(pageButton.dataset.page);
+        return;
+      }
+      const folderButton = event.target.closest("[data-open-folder]");
+      if (folderButton) {
+        openFolder(folderButton.dataset.openFolder);
+        return;
+      }
+      const browseButton = event.target.closest("[data-browse]");
+      if (browseButton) {
+        browseField(browseButton.dataset.browse);
+        return;
+      }
+      const ruleButton = event.target.closest("[data-rule]");
+      if (ruleButton) {
+        delete state.replacements[decodeURIComponent(ruleButton.dataset.rule)];
+        renderRules();
+        markDirty(true);
+      }
+    });
+
+    $("#settings-form").addEventListener("submit", (event) => {
+      event.preventDefault();
+      saveSettings();
+    });
+    $("#settings-form").addEventListener("input", onFormChanged);
+    $("#settings-form").addEventListener("change", onFormChanged);
+
+    $("#hotkey-capture").addEventListener("click", () => {
+      if (state.hotkeyCapture) stopHotkeyCapture();
+      else startHotkeyCapture();
+    });
+
+    $("#devices-refresh").addEventListener("click", loadDevices);
+    $("#device-probe").addEventListener("click", probeSource);
+    $("#rule-add-btn").addEventListener("click", addRule);
+    $("#rule-heard").addEventListener("keydown", (event) => {
+      if (event.key === "Enter") {
+        event.preventDefault();
+        addRule();
+      }
+    });
+    $("#rule-fixed").addEventListener("keydown", (event) => {
+      if (event.key === "Enter") {
+        event.preventDefault();
+        addRule();
+      }
+    });
+
+    $("#models-refresh").addEventListener("click", refreshModels);
+    $("#settings-close").addEventListener("click", closeShell);
+    $("#open-config-folder").addEventListener("click", () => openFolder("config"));
+    $("#studio-drop").addEventListener("click", () => {
+      toast("استودیو در فاز بعدی فعال می‌شود؛ زیرساخت رونویسی از قبل در هسته هست.", "info", 6000);
+    });
+
+    document.addEventListener("keydown", (event) => {
+      if (!state.hotkeyCapture) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (event.key === "Escape") {
+        stopHotkeyCapture();
+        return;
+      }
+      const modifiers = [];
+      if (event.ctrlKey) modifiers.push("ctrl");
+      if (event.altKey) modifiers.push("alt");
+      if (event.shiftKey) modifiers.push("shift");
+      if (event.metaKey) modifiers.push("win");
+
+      const key = normalizeKey(event.key);
+      if (key === undefined) return; // modifier only: keep waiting
+      if (key === null) {
+        toast("این کلید پشتیبانی نمی‌شود؛ حرف، رقم، F1–F24 یا کلیدهای نام‌دار را بزن.", "warn", 6000);
+        return;
+      }
+      if (!modifiers.length) {
+        toast("هات‌کی باید حداقل یک Modifier داشته باشد (Ctrl / Alt / Shift / Win).", "warn", 7000);
+      }
+      const value = modifiers.concat([key]).join("+");
+      $("#hotkey").value = value;
+      renderHotkeyChips(value);
+      stopHotkeyCapture();
+      markDirty(true);
+    });
+
+    window.addEventListener("pagehide", () => {
+      try {
+        navigator.sendBeacon(
+          "/api/close",
+          new Blob(["{}"], { type: "application/json" })
+        );
+      } catch (error) {
+        /* best effort */
+      }
+    });
+  }
+
+  function onFormChanged(event) {
+    markDirty(true);
+    const target = event.target;
+    if (!target) return;
+    if (target.name === "backend") {
+      updateEngineHint();
+      scheduleCheck();
+    }
+    if (target.name === "capture_source") updateSourceUi();
+    if (target.name === "model_dir" || target.name === "tinyasr_dir") scheduleCheck();
+    if (target.name === "hotkey") renderHotkeyChips(target.value);
+  }
+
+  // ── boot ───────────────────────────────────────────────────
+  async function boot() {
+    const url = new URL(location.href);
+    if (url.searchParams.has("t")) {
+      url.searchParams.delete("t");
+      history.replaceState(null, "", url);
+    }
+
+    bindEvents();
+    showPage(url.searchParams.get("page") || "home", false);
+
+    try {
+      const [config, devices] = await Promise.all([
+        api("/api/config"),
+        api("/api/devices").catch((error) => ({
+          ok: false,
+          error: error.message,
+          devices: [],
+        })),
+      ]);
+      state.devices = devices.devices || [];
+      state.deviceDefault = devices.default == null ? null : devices.default;
+      state.deviceError = devices.ok ? "" : devices.error || "دستگاه‌ها خوانده نشدند";
+      applyConfig(config);
+      refreshModels();
+    } catch (error) {
+      toast("اتصال به سرویس محلی برقرار نشد: " + error.message, "error", 0);
+      return;
+    }
+    startHeartbeat();
+  }
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", boot);
+  } else {
+    boot();
+  }
+})();

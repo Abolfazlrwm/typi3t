@@ -9,6 +9,7 @@ tested without a display.
 from __future__ import annotations
 
 import os
+import sys
 import threading
 import tkinter as tk
 from dataclasses import replace
@@ -103,6 +104,12 @@ def config_from_form(base: ClientConfig, form: dict) -> ClientConfig:
         overlay_style=style,
         replacements=replacements,
     )
+    try:
+        from .hotkey import HotkeyError, parse_hotkey
+
+        parse_hotkey(updated.hotkey)
+    except HotkeyError as exc:
+        raise ConfigError(str(exc)) from exc
     updated.validate()
     return updated
 
@@ -112,7 +119,12 @@ def guessed_model_dir(base: ClientConfig) -> str:
         return base.model_dir
     local = os.environ.get("LOCALAPPDATA")
     candidates = []
+    if getattr(sys, "frozen", False):
+        candidates.append(Path(sys.executable).resolve().parent / "models" / "shenava")
     if local:
+        candidates.append(
+            Path(local) / "Programs" / "typi3t" / "models" / "shenava"
+        )
         candidates.append(Path(local) / "typi3t" / "models" / "shenava")
     candidates.append(Path.cwd() / "models" / "shenava")
     for candidate in candidates:
@@ -126,7 +138,12 @@ def guessed_tinyasr_dir(base: ClientConfig) -> str:
         return base.tinyasr_dir
     local = os.environ.get("LOCALAPPDATA")
     candidates = []
+    if getattr(sys, "frozen", False):
+        candidates.append(Path(sys.executable).resolve().parent / "models" / "tinyasr")
     if local:
+        candidates.append(
+            Path(local) / "Programs" / "typi3t" / "models" / "tinyasr"
+        )
         candidates.append(Path(local) / "typi3t" / "models" / "tinyasr")
     candidates.append(Path.cwd() / "models" / "tinyasr")
     for candidate in candidates:

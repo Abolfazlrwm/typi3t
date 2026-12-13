@@ -1,0 +1,701 @@
+"""Local HTTP shell for the modern settings, studio and translate pages.
+
+Design notes
+------------
+* The server binds to ``127.0.0.1`` on an ephemeral port. The first page load
+  carries a random token; the token is stored as an HttpOnly/SameSite cookie
+  and every later request must present it. There is no CORS header, so another
+  website cannot drive this API even if it guesses the port.
+* Pages are plain HTML/CSS/JS in ``assets/``; no build step, no CDN.
+* ``msedge --app`` gives a chromeless window. When Edge is missing we fall back
+  to the default browser. A dedicated ``--user-data-dir`` keeps the shell out
+  of the user's normal Edge session.
+* Closing the window fires ``pagehide`` -> ``/api/close``; the process exits a
+  few seconds later. A generous idle timeout covers browser crashes.
+"""
+
+from __future__ import annotations
+
+import json
+import mimetypes
+import os
+import secrets
+import subprocess
+import sys
+import threading
+import time
+import webbrowser
+from dataclasses import asdict
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, quote, urlparse
+
+from .. import __version__, launcher
+from ..capture import (
+    CaptureError,
+    default_input_device,
+    list_input_devices,
+    probe_device,
+)
+from ..config import (
+    ClientConfig,
+    ConfigError,
+    config_dir,
+    config_path,
+    load_config,
+    save_config,
+)
+from ..settings import config_from_form, guessed_model_dir, guessed_tinyasr_dir
+from ..systemaudio import probe_loopback
+from .dialogs import pick_folder
+
+ASSETS = Path(__file__).resolve().parent / "assets"
+CODE_ROOT = Path(__file__).resolve().parents[4]
+MAX_BODY_BYTES = 2 * 1024 * 1024
+PAGES = ("home", "studio", "translate", "models", "settings")
+
+mimetypes.add_type("font/woff2", ".woff2")
+mimetypes.add_type("text/javascript", ".js")
+
+
+class WebUIUnavailable(RuntimeError):
+    """Raised when no browser could be opened for the shell."""
+
+
+# -- payload helpers -------------------------------------------------------
+
+
+def form_from_payload(payload: dict) -> dict:
+    """Map the JSON sent by the browser onto the Tk form's string values.
+
+    Keeping this tiny adapter means both UIs share ``config_from_form`` and
+    therefore the exact same validation and ``client.json`` fields.
+    """
+    raw_device = payload.get("device")
+    if raw_device in (None, ""):
+        device = ""
+    else:
+        try:
+            device = str(int(raw_device))
+        except (TypeError, ValueError) as exc:
+            raise ConfigError("device must be an integer index") from exc
+
+    return {
+        "backend": payload.get("backend") or "shenava",
+        "model_dir": payload.get("model_dir") or "",
+        "tinyasr_dir": payload.get("tinyasr_dir") or "",
+        "tinyasr_beam": payload.get("tinyasr_beam"),
+        "tinyasr_langs": payload.get("tinyasr_langs") or "fa",
+        "hotkey": payload.get("hotkey") or "",
+        "hotkey_mode": payload.get("hotkey_mode") or "push-to-talk",
+        "language": payload.get("language") or "fa",
+        "device": device,
+        "device_key": payload.get("device_key") or "",
+        "prefer_wasapi": bool(payload.get("prefer_wasapi")),
+        "capture_source": payload.get("capture_source") or "microphone",
+        "profile": payload.get("profile") or "normal",
+        "streaming": bool(payload.get("streaming")),
+        "preview": bool(payload.get("preview")),
+        "inject_method": payload.get("inject_method") or "sendinput",
+        "overlay_style": payload.get("overlay_style") or "pill",
+        "replacements": payload.get("replacements") or {},
+    }
+
+
+def _dir_size(path: Path) -> int:
+    total = 0
+    try:
+        for entry in path.rglob("*"):
+            if entry.is_file():
+                try:
+                    total += entry.stat().st_size
+                except OSError:
+                    continue
+    except OSError:
+        return total
+    return total
+
+
+def _dir_info(path: Path | None, valid) -> dict:
+    if path is None:
+        return {"path": None, "exists": False, "ok": False, "bytes": 0}
+    exists = path.is_dir()
+    return {
+        "path": str(path),
+        "exists": exists,
+        "ok": bool(valid(path)) if exists else False,
+        "bytes": _dir_size(path) if exists else 0,
+    }
+
+
+def _diarization_ok(path: Path) -> bool:
+    return all(
+        (path / name).is_file() for name in ("segmentation.onnx", "embedding.onnx")
+    )
+
+
+def diarization_dir() -> Path:
+    """Where diarization models live, mirroring voicecore's default."""
+    if getattr(sys, "frozen", False):
+        return Path(sys.executable).resolve().parent / "models" / "diarization"
+    return CODE_ROOT / "models" / "diarization"
+
+
+def browser_candidates() -> list[Path]:
+    roots = [
+        os.environ.get("ProgramFiles(x86)"),
+        os.environ.get("ProgramFiles"),
+        os.environ.get("LOCALAPPDATA"),
+    ]
+    found: list[Path] = []
+    for root in roots:
+        if not root:
+            continue
+        base = Path(root)
+        found.append(base / "Microsoft" / "Edge" / "Application" / "msedge.exe")
+    for root in roots:
+        if not root:
+            continue
+        base = Path(root)
+        found.append(base / "Google" / "Chrome" / "Application" / "chrome.exe")
+    unique: list[Path] = []
+    for candidate in found:
+        if candidate.is_file() and candidate not in unique:
+            unique.append(candidate)
+    return unique
+
+
+# -- shell -----------------------------------------------------------------
+
+
+class WebShell:
+    """Owns the HTTP server, the token and the browser process."""
+
+    def __init__(
+        self,
+        config_file: str | Path | None = None,
+        *,
+        idle_seconds: float = 1800.0,
+        close_grace: float = 10.0,
+    ) -> None:
+        self.config_file = Path(config_file) if config_file is not None else config_path()
+        self.token = secrets.token_urlsafe(24)
+        self.idle_seconds = idle_seconds
+        self.close_grace = close_grace
+        self.stop_event = threading.Event()
+        self.last_seen = time.monotonic()
+        self.closing_at: float | None = None
+        self.httpd: ThreadingHTTPServer | None = None
+        self.thread: threading.Thread | None = None
+        self.browser: subprocess.Popen | None = None
+
+    # -- lifecycle -------------------------------------------------------
+
+    def start(self) -> "WebShell":
+        handler = self._make_handler()
+        self.httpd = ThreadingHTTPServer(("127.0.0.1", 0), handler)
+        self.httpd.daemon_threads = True
+        self.thread = threading.Thread(
+            target=self.httpd.serve_forever,
+            kwargs={"poll_interval": 0.2},
+            name="typi3t-webui",
+            daemon=True,
+        )
+        self.thread.start()
+        self.last_seen = time.monotonic()
+        return self
+
+    @property
+    def port(self) -> int:
+        if self.httpd is None:
+            raise RuntimeError("the web shell has not been started")
+        return int(self.httpd.server_address[1])
+
+    def url(self, page: str = "home") -> str:
+        query = "t=" + quote(self.token)
+        if page and page != "home":
+            query += "&page=" + quote(page)
+        return "http://127.0.0.1:%d/?%s" % (self.port, query)
+
+    def touch(self) -> None:
+        self.last_seen = time.monotonic()
+        self.closing_at = None
+
+    def request_close(self) -> None:
+        self.closing_at = time.monotonic() + self.close_grace
+
+    def wait(self) -> None:
+        """Block until the window closes, the API quits, or the idle limit."""
+        while not self.stop_event.is_set():
+            now = time.monotonic()
+            if self.closing_at is not None and now >= self.closing_at:
+                break
+            if now - self.last_seen >= self.idle_seconds:
+                break
+            self.stop_event.wait(0.25)
+
+    def stop(self) -> None:
+        if self.stop_event.is_set():
+            return
+        self.stop_event.set()
+        httpd = self.httpd
+        if httpd is not None:
+            try:
+                httpd.shutdown()
+            except Exception:  # noqa: BLE001 - shutdown must never raise
+                pass
+            try:
+                httpd.server_close()
+            except Exception:  # noqa: BLE001
+                pass
+        thread = self.thread
+        if thread is not None and thread.is_alive():
+            thread.join(timeout=3.0)
+
+    def open_window(self, url: str | None = None) -> bool:
+        target = url or self.url()
+        profile = config_dir() / "webprofile"
+        try:
+            profile.mkdir(parents=True, exist_ok=True)
+        except OSError:
+            profile = None
+        for exe in browser_candidates():
+            command = [
+                str(exe),
+                "--app=" + target,
+                "--no-first-run",
+                "--no-default-browser-check",
+                "--disable-features=Translate,msEdgeTranslate",
+                "--window-size=1180,820",
+            ]
+            if profile is not None:
+                command.append("--user-data-dir=" + str(profile))
+            try:
+                self.browser = subprocess.Popen(
+                    command,
+                    stdin=subprocess.DEVNULL,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                )
+                return True
+            except OSError:
+                self.browser = None
+        try:
+            return bool(webbrowser.open(target))
+        except Exception:  # noqa: BLE001 - webbrowser is best effort
+            return False
+
+    def close_browser(self) -> None:
+        process = self.browser
+        self.browser = None
+        if process is None or process.poll() is not None:
+            return
+        if os.name == "nt":
+            flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+            try:
+                subprocess.run(
+                    ["taskkill", "/PID", str(process.pid), "/T", "/F"],
+                    capture_output=True,
+                    timeout=10.0,
+                    creationflags=flags,
+                )
+                return
+            except (OSError, subprocess.SubprocessError):
+                pass
+        try:
+            process.terminate()
+        except OSError:
+            pass
+
+    # -- HTTP handler ----------------------------------------------------
+
+    def _make_handler(self):
+        shell = self
+
+        class Handler(BaseHTTPRequestHandler):
+            server_version = "typi3t-web/0.1"
+            protocol_version = "HTTP/1.1"
+
+            def log_message(self, fmt, *args):  # noqa: D401 - quiet by design
+                return
+
+            def do_GET(self):  # noqa: N802 - http.server API
+                shell.handle_get(self)
+
+            def do_POST(self):  # noqa: N802 - http.server API
+                shell.handle_post(self)
+
+            def do_HEAD(self):  # noqa: N802 - http.server API
+                shell.handle_get(self, head=True)
+
+        return Handler
+
+    def token_ok(self, http: BaseHTTPRequestHandler) -> bool:
+        header = http.headers.get("X-Token") or ""
+        if header and secrets.compare_digest(header, self.token):
+            return True
+        cookie = http.headers.get("Cookie") or ""
+        for part in cookie.split(";"):
+            name, _, value = part.strip().partition("=")
+            if name == "typi3t_token" and secrets.compare_digest(value, self.token):
+                return True
+        return False
+
+    def handle_get(self, http: BaseHTTPRequestHandler, head: bool = False) -> None:
+        parsed = urlparse(http.path)
+        path = parsed.path
+        if path in ("/", "/index.html"):
+            query = parse_qs(parsed.query)
+            supplied = (query.get("t") or [""])[0]
+            if not (
+                (supplied and secrets.compare_digest(supplied, self.token))
+                or self.token_ok(http)
+            ):
+                return self._send_forbidden(http, head)
+            self.touch()
+            return self._serve_index(http, head)
+        if path.startswith("/assets/"):
+            if not self.token_ok(http):
+                return self._send_forbidden(http, head)
+            self.touch()
+            return self._serve_asset(http, path[len("/assets/"):], head)
+        if path == "/favicon.ico":
+            http.send_response(204)
+            http.send_header("Content-Length", "0")
+            http.end_headers()
+            return
+        if path.startswith("/api/"):
+            if not self.token_ok(http):
+                return self._send_json(http, 401, {"ok": False, "error": "unauthorized"})
+            self.touch()
+            return self._api_get(http, path)
+        return self._send_json(http, 404, {"ok": False, "error": "not found"})
+
+    def handle_post(self, http: BaseHTTPRequestHandler) -> None:
+        path = urlparse(http.path).path
+        if not path.startswith("/api/"):
+            return self._send_json(http, 404, {"ok": False, "error": "not found"})
+        if not self.token_ok(http):
+            return self._send_json(http, 401, {"ok": False, "error": "unauthorized"})
+        self.touch()
+        if path == "/api/close":
+            # ``sendBeacon`` may send an empty or non-JSON body; never parse it.
+            return self._api_post(http, path, {})
+        try:
+            payload = self._read_json(http)
+        except ValueError as exc:
+            return self._send_json(http, 400, {"ok": False, "error": str(exc)})
+        try:
+            return self._api_post(http, path, payload)
+        except ConfigError as exc:
+            return self._send_json(http, 400, {"ok": False, "error": str(exc)})
+        except CaptureError as exc:
+            return self._send_json(http, 200, {"ok": False, "error": str(exc)})
+        except Exception as exc:  # noqa: BLE001 - a bad request must not drop the socket
+            print("[web] %s" % exc, file=sys.stderr, flush=True)
+            return self._send_json(http, 500, {"ok": False, "error": str(exc)})
+
+    def _read_json(self, http: BaseHTTPRequestHandler) -> dict:
+        try:
+            length = int(http.headers.get("Content-Length") or 0)
+        except ValueError as exc:
+            raise ValueError("invalid Content-Length") from exc
+        if length <= 0:
+            return {}
+        if length > MAX_BODY_BYTES:
+            raise ValueError("request body is too large")
+        raw = http.rfile.read(length)
+        try:
+            data = json.loads(raw.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise ValueError("body must be valid JSON") from exc
+        if not isinstance(data, dict):
+            raise ValueError("body must be a JSON object")
+        return data
+
+    # -- responses -------------------------------------------------------
+
+    def _send_json(self, http, status: int, payload: dict) -> None:
+        body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        http.send_response(status)
+        http.send_header("Content-Type", "application/json; charset=utf-8")
+        http.send_header("Content-Length", str(len(body)))
+        http.send_header("Cache-Control", "no-store")
+        http.send_header("X-Content-Type-Options", "nosniff")
+        http.end_headers()
+        if http.command != "HEAD":
+            http.wfile.write(body)
+
+    def _send_forbidden(self, http, head: bool = False) -> None:
+        body = (
+            "<!doctype html><html lang=\"fa\" dir=\"rtl\"><meta charset=\"utf-8\">"
+            "<title>typi3t</title><body style=\"font-family:Tahoma;background:#0b0d12;"
+            "color:#e9edf5;display:grid;place-items:center;height:100vh;margin:0\">"
+            "<div style=\"text-align:center\"><h2>لینک نامعتبر است</h2>"
+            "<p style=\"color:#9aa3b2\">این پنجره را از داخل typi3t باز کن.</p></div>"
+            "</body></html>"
+        ).encode("utf-8")
+        http.send_response(403)
+        http.send_header("Content-Type", "text/html; charset=utf-8")
+        http.send_header("Content-Length", str(len(body)))
+        http.send_header("Cache-Control", "no-store")
+        http.end_headers()
+        if not head:
+            http.wfile.write(body)
+
+    def _serve_index(self, http, head: bool = False) -> None:
+        try:
+            body = (ASSETS / "index.html").read_bytes()
+        except OSError as exc:
+            return self._send_json(http, 500, {"ok": False, "error": str(exc)})
+        http.send_response(200)
+        http.send_header("Content-Type", "text/html; charset=utf-8")
+        http.send_header("Content-Length", str(len(body)))
+        http.send_header("Cache-Control", "no-store")
+        http.send_header("Referrer-Policy", "no-referrer")
+        http.send_header("X-Frame-Options", "DENY")
+        http.send_header("X-Content-Type-Options", "nosniff")
+        http.send_header(
+            "Content-Security-Policy",
+            "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
+            "img-src 'self' data:; font-src 'self'; connect-src 'self'; "
+            "base-uri 'none'; form-action 'none'",
+        )
+        http.send_header(
+            "Set-Cookie",
+            "typi3t_token=%s; Path=/; HttpOnly; SameSite=Strict" % self.token,
+        )
+        http.end_headers()
+        if not head:
+            http.wfile.write(body)
+
+    def _serve_asset(self, http, relative: str, head: bool = False) -> None:
+        root = ASSETS.resolve()
+        candidate = (root / relative).resolve()
+        try:
+            candidate.relative_to(root)
+        except ValueError:
+            return self._send_json(http, 404, {"ok": False, "error": "not found"})
+        if not candidate.is_file():
+            return self._send_json(http, 404, {"ok": False, "error": "not found"})
+        try:
+            body = candidate.read_bytes()
+        except OSError as exc:
+            return self._send_json(http, 500, {"ok": False, "error": str(exc)})
+        content_type = mimetypes.guess_type(str(candidate))[0] or "application/octet-stream"
+        http.send_response(200)
+        http.send_header("Content-Type", content_type)
+        http.send_header("Content-Length", str(len(body)))
+        http.send_header("Cache-Control", "no-store")
+        http.send_header("X-Content-Type-Options", "nosniff")
+        http.end_headers()
+        if not head:
+            http.wfile.write(body)
+
+    # -- API (read) ------------------------------------------------------
+
+    def _api_get(self, http, path: str) -> None:
+        try:
+            if path == "/api/config":
+                return self._send_json(http, 200, self._config_payload())
+            if path == "/api/devices":
+                return self._send_json(http, 200, self._devices_payload())
+            if path == "/api/models":
+                return self._send_json(http, 200, self._models_payload())
+            if path == "/api/ping":
+                return self._send_json(http, 200, {"ok": True})
+        except CaptureError as exc:
+            return self._send_json(http, 200, {"ok": False, "error": str(exc)})
+        return self._send_json(http, 404, {"ok": False, "error": "not found"})
+
+    # -- API (write) -----------------------------------------------------
+
+    def _api_post(self, http, path: str, payload: dict) -> None:
+        if path == "/api/config":
+            return self._send_json(http, 200, self._save(payload))
+        if path == "/api/probe":
+            return self._send_json(http, 200, self._probe(payload))
+        if path == "/api/check":
+            return self._send_json(http, 200, self._check(payload))
+        if path == "/api/browse":
+            chosen = pick_folder(str(payload.get("initial") or ""))
+            return self._send_json(http, 200, {"ok": True, "path": chosen})
+        if path == "/api/open-folder":
+            return self._send_json(http, 200, self._open_folder(payload))
+        if path == "/api/close":
+            self.request_close()
+            return self._send_json(http, 200, {"ok": True})
+        if path == "/api/quit":
+            self._send_json(http, 200, {"ok": True})
+            threading.Thread(target=self.stop, name="typi3t-webui-stop", daemon=True).start()
+            return
+        return self._send_json(http, 404, {"ok": False, "error": "not found"})
+
+    # -- payloads --------------------------------------------------------
+
+    def _config(self) -> ClientConfig:
+        return load_config(self.config_file)
+
+    def _config_payload(self) -> dict:
+        config = self._config()
+        values = asdict(config)
+        values.pop("token", None)  # never hand the core token to the browser
+        shenava = guessed_model_dir(config)
+        tinyasr = guessed_tinyasr_dir(config)
+        meta = {
+            "version": __version__,
+            "config_path": str(self.config_file),
+            "autostart": launcher.autostart_path().is_file(),
+            "core_running": launcher.port_open(config.host, config.port),
+            "shenava": _dir_info(
+                Path(shenava) if shenava else None, launcher.valid_model_dir
+            ),
+            "tinyasr": _dir_info(
+                Path(tinyasr) if tinyasr else None, launcher.valid_tinyasr_dir
+            ),
+        }
+        return {"ok": True, "values": values, "meta": meta}
+
+    def _devices_payload(self) -> dict:
+        try:
+            devices = list_input_devices()
+        except CaptureError as exc:
+            return {"ok": False, "error": str(exc), "devices": []}
+        try:
+            default = default_input_device()
+            default_index = default.index if default is not None else None
+        except CaptureError:
+            default_index = None
+        return {
+            "ok": True,
+            "default": default_index,
+            "devices": [
+                {
+                    "index": device.index,
+                    "name": device.name,
+                    "host_api": device.host_api,
+                    "key": device.key,
+                }
+                for device in devices
+            ],
+        }
+
+    def _models_payload(self) -> dict:
+        config = self._config()
+        shenava = guessed_model_dir(config)
+        tinyasr = guessed_tinyasr_dir(config)
+        return {
+            "ok": True,
+            "shenava": _dir_info(
+                Path(shenava) if shenava else None, launcher.valid_model_dir
+            ),
+            "tinyasr": _dir_info(
+                Path(tinyasr) if tinyasr else None, launcher.valid_tinyasr_dir
+            ),
+            "diarization": _dir_info(diarization_dir(), _diarization_ok),
+        }
+
+    # -- actions ---------------------------------------------------------
+
+    def _save(self, payload: dict) -> dict:
+        base = self._config()
+        config = config_from_form(base, form_from_payload(payload))
+        save_config(config, self.config_file)
+
+        warnings: list[str] = []
+        if "autostart" in payload:
+            try:
+                if bool(payload["autostart"]):
+                    launcher.enable_autostart()
+                else:
+                    launcher.disable_autostart()
+            except OSError as exc:
+                warnings.append("autostart: %s" % exc)
+
+        result = self._config_payload()
+        result["warnings"] = warnings
+        result["message"] = "ذخیره شد؛ برای اعمال، typi3t را دوباره اجرا کن."
+        return result
+
+    def _probe(self, payload: dict) -> dict:
+        source = str(payload.get("source") or "microphone")
+        if source == "system":
+            level = probe_loopback(seconds=1.0)
+            return {
+                "ok": True,
+                "level": level,
+                "good": level >= 0.05,
+                "label": "صدای سیستم",
+            }
+        index = payload.get("device")
+        if index in (None, ""):
+            device = default_input_device()
+            index = device.index if device is not None else None
+        if index is None:
+            raise CaptureError("no microphone found")
+        level = probe_device(int(index), seconds=1.0)
+        return {
+            "ok": True,
+            "level": level,
+            "good": level >= 0.05,
+            "label": "میکروفن",
+        }
+
+    def _check(self, payload: dict) -> dict:
+        model = str(payload.get("model_dir") or "").strip()
+        tiny = str(payload.get("tinyasr_dir") or "").strip()
+        tinyasr_dir = Path(tiny) if tiny else None
+        return {
+            "ok": True,
+            "shenava_ok": launcher.valid_model_dir(Path(model)) if model else False,
+            "tinyasr_ok": launcher.valid_tinyasr_dir(tinyasr_dir),
+        }
+
+    def _open_folder(self, payload: dict) -> dict:
+        config = self._config()
+        key = str(payload.get("key") or "")
+        paths = {
+            "config": config_dir(),
+            "shenava": Path(guessed_model_dir(config) or ""),
+            "tinyasr": Path(guessed_tinyasr_dir(config) or ""),
+            "diarization": diarization_dir(),
+        }
+        target = paths.get(key)
+        if target is None or not target.is_dir():
+            return {"ok": False, "error": "folder not found"}
+        if os.name == "nt":
+            os.startfile(str(target))  # noqa: S606 - Windows shell open
+        else:
+            webbrowser.open(target.as_uri())
+        return {"ok": True, "path": str(target)}
+
+
+def run_webui(
+    config_file: str | Path | None = None,
+    page: str = "home",
+    *,
+    open_window: bool = True,
+) -> int:
+    """Open the web shell and block until its window closes."""
+    target = Path(config_file) if config_file is not None else config_path()
+    try:
+        load_config(target)
+    except ConfigError as exc:
+        print("error: %s" % exc, file=sys.stderr)
+        return 2
+
+    chosen = page if page in PAGES else "home"
+    shell = WebShell(target).start()
+    try:
+        print("[web] %s" % shell.url(chosen), flush=True)
+        if open_window and not shell.open_window(shell.url(chosen)):
+            raise WebUIUnavailable(
+                "Edge/Chrome was not found and the default browser refused to open"
+            )
+        shell.wait()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        shell.stop()
+        shell.close_browser()
+    return 0

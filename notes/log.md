@@ -704,6 +704,65 @@ MVP فاز ۱ با یک کلاینت بومی پایتون پیاده شد تا 
 - [x] تست exe فریز‌شده: `selftest` همه PASS (شامل `system audio` = ۱ loopback)،
   `transcribe --diarize` → `[00:00–00:04] گوینده 1: ...`، `--speaker-ref` شباهت ۰٫۹۷
 
+## ۲۰۲۶-۱۲-۱۳ — پوستهٔ وب محلی: خانه، مدل‌ها و تنظیمات
+
+### معماری
+
+- پوستهٔ مدرن (شبیه Walkie، RTL) یک وب‌اپ بدون build و بدون CDN است: HTML/CSS/JS
+  در `typi3t_client/webui/assets/`. فونت Vazirmatn (woff2، OFL) باندل شده است.
+- `webui/server.py`: سرور `ThreadingHTTPServer` روی `127.0.0.1` با پورت ephemeral.
+  اولین بار توکن تصادفی در query می‌آید، بعد کوکی `HttpOnly; SameSite=Strict`.
+  بدون توکن نه API و نه asset سرو می‌شود (`403`/`401`)؛ هدر CORS وجود ندارد.
+- پنجره با `msedge.exe --app` (یا Chrome) و `--user-data-dir` اختصاصی در
+  `%APPDATA%\typi3t\webprofile`؛ اگر هیچ مرورگری نبود، مرورگر پیش‌فرض.
+- بستن پنجره → `pagehide` + `sendBeacon` به `/api/close` (بدنهٔ غیر JSON هم قبول
+  می‌شود) و خروج با مهلت ۱۰ ثانیه؛ idle timeout ۳۰ دقیقه برای ترک بی‌خبر.
+- `pagehide` و `close` فقط با توکن معتبر: صفحهٔ تزریق‌شده از سایت دیگر نمی‌تواند
+  پنجره را ببندد.
+
+### تنظیمات
+
+- JSON مرورگر با `form_from_payload` به همان دیکشنری فرم Tk تبدیل می‌شود، بعد
+  `config_from_form` اعتبارسنجی و `client.json` را می‌نویسد؛ یعنی Tk و وب دقیقاً
+  یک مسیر اعتبارسنجی دارند (هات‌کی، device، hotkey_mode، جایگزینی‌ها…).
+- صفحه‌ها: **دیکته** (خلاصهٔ وضعیت + هات‌کی)، **مدل‌ها** (Shenava/tinyasr/diarization،
+  اندازه، باز کردن پوشه)، **تنظیمات** (موتور/مسیرها/beam، هات‌کی و ضبط کلید، تزریق،
+  نمای روی صفحه، منبع صدا و انتخاب دستگاه + تست ۱ ثانیه‌ای، پیش‌نمایش/streaming،
+  اجرای خودکار در ویندوز، دیکشنری جایگزینی).
+- ضبط هات‌کی سمت مرورگر: modifier اجباری است (مطابق `parse_hotkey`).
+- انتخاب پوشه با دیالوگ بومی (`SHBrowseForFolderW`) از سرور؛ فایل‌ها از راه
+  `/assets/` با محدودسازی `relative_to` سرو می‌شوند (path traversal تست شده).
+- اگر سرور بالا نیاید یا مرورگری نبود، `settings` به پنجرهٔ Tk برمی‌گردد؛
+  `settings --tk` هم برای انتخاب دستی همان Tk است. `ui --page <page>` پوسته را
+  مستقیم روی صفحهٔ دلخواه باز می‌کند.
+- `launcher.py`: `ui` به فهرست زیردستورهای کلاینت و `CLIENT_STANDALONE` اضافه شد
+  (بدون هسته/مدل و بدون single-instance guard).
+
+### بسته‌بندی
+
+- `typi3t.spec` پوشهٔ `webui/assets` را در `typi3t_client/webui/assets` می‌ریزد؛
+  `pyproject.toml` هم `typi3t_client.webui` و package-data را اضافه کرد.
+- مجوز فونت Vazirmatn و متن OFL در `webui/assets/fonts/OFL.txt` و
+  `THIRD_PARTY_NOTICES.md` ثبت شد.
+- مسیر مدل در حالت frozen اول `exe/models/...` بعد `%LOCALAPPDATA%\Programs\typi3t\models`
+  را امتحان می‌کند تا در نصب واقعی مسیر درست پیشنهاد شود.
+
+### تأیید
+
+- **۳۱۹ تست پاس** (۲ skip؛ ۱۵ تست جدید در `tests/test_webui.py`: توکن ۴۰۱/۴۰۳،
+  سیاست کوکی، ماسک‌شدن token هسته، ذخیره/خطای هات‌کی، devices/models/check،
+  path traversal، close با بدنهٔ beacon).
+- تست واقعی در Edge و مرورگر داخلی: بارگذاری config، ذخیرهٔ هات‌کی معتبر، رد
+  `f9` با پیام modifier، افزودن/ذخیرهٔ قاعدهٔ دیکشنری، غیرفعال‌شدن دستگاه در
+  «صدای سیستم»، ضبط کلید، صفحهٔ مدل‌ها و ناوبری.
+
+### باقی‌مانده
+
+- [ ] Studio: آپلود صوت (WebSocket تکه‌تکه)، ویرایش و ذخیرهٔ متن (srt/txt/json).
+- [ ] ترجمه: provider آنلاین سازگار OpenAI/Ollama + آفلاین اختیاری، TTS با SAPI.
+- [ ] بازبینی بصری وردپرس پنجرهٔ `--app` (ارتفاع/اسکرول) روی نمایشگرهای مختلف.
+
+
 
 
 

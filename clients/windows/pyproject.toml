@@ -22,4 +22,7 @@ ui = ["pystray>=0.19", "pillow>=10"]
 typi3t-client = "typi3t_client.cli:main"
 
 [tool.setuptools]
-packages = ["typi3t_client"]
+packages = ["typi3t_client", "typi3t_client.webui"]
+
+[tool.setuptools.package-data]
+"typi3t_client.webui" = ["assets/*", "assets/fonts/*"]

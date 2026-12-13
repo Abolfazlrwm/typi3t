@@ -10,6 +10,7 @@ HERE = Path(SPECPATH)
 CORE = ROOT / "core"
 CLIENT = ROOT / "clients" / "windows"
 PROTOCOL = ROOT / "protocol" / "v1"
+WEB_ASSETS = CLIENT / "typi3t_client" / "webui" / "assets"
 
 sherpa_datas, sherpa_binaries, sherpa_hidden = collect_all("sherpa_onnx")
 
@@ -34,7 +35,8 @@ client_analysis = Analysis(
     [str(HERE / "entry_client.py")],
     pathex=[str(CLIENT)],
     binaries=soundcard_binaries,
-    datas=soundcard_datas,
+    datas=soundcard_datas
+    + [(str(WEB_ASSETS), "typi3t_client/webui/assets")],
     hiddenimports=["pystray._win32", "soundcard"] + soundcard_hidden,
     hookspath=[],
     runtime_hooks=[],

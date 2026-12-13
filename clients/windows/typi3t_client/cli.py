@@ -336,7 +336,32 @@ def _cmd_settings(args: argparse.Namespace) -> int:
         return 2
     from .settings import run_settings
 
-    return run_settings(args.config)
+    if getattr(args, "tk", False):
+        return run_settings(args.config)
+
+    try:
+        from .webui.server import WebUIUnavailable, run_webui
+
+        return run_webui(args.config, page="settings")
+    except WebUIUnavailable as exc:
+        print("[ui] %s; using the Tk fallback" % exc, file=sys.stderr)
+        return run_settings(args.config)
+    except Exception as exc:  # noqa: BLE001 - the old window is the safety net
+        print("[ui] web shell failed (%s); using the Tk fallback" % exc, file=sys.stderr)
+        return run_settings(args.config)
+
+
+def _cmd_ui(args: argparse.Namespace) -> int:
+    if os.name != "nt":
+        print("error: the web shell is only implemented on Windows", file=sys.stderr)
+        return 2
+    try:
+        from .webui.server import run_webui
+
+        return run_webui(args.config, page=getattr(args, "page", "home"))
+    except Exception as exc:  # noqa: BLE001 - report, there is no Tk twin
+        print("error: the web shell could not start: %s" % exc, file=sys.stderr)
+        return 1
 
 
 def _make_overlay(style: str, level_source):
@@ -747,7 +772,21 @@ def _build_parser() -> argparse.ArgumentParser:
     selftest.set_defaults(func=_cmd_selftest)
 
     settings = subparsers.add_parser("settings", help="open the settings window")
+    settings.add_argument(
+        "--tk",
+        action="store_true",
+        help="use the old Tk window instead of the web shell",
+    )
     settings.set_defaults(func=_cmd_settings)
+
+    ui = subparsers.add_parser("ui", help="open the typi3t web shell")
+    ui.add_argument(
+        "--page",
+        choices=("home", "studio", "translate", "models", "settings"),
+        default="home",
+        help="page to open first (default: home)",
+    )
+    ui.set_defaults(func=_cmd_ui)
 
     config = subparsers.add_parser("config", help="show or create the client config")
     config.add_argument("--init", action="store_true", help="write a default config file")

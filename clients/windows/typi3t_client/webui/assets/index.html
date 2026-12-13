@@ -1,0 +1,386 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="google" content="notranslate">
+<title>typi3t</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%230b0d12'/%3E%3Cg stroke='%2322d3ee' stroke-width='5' stroke-linecap='round'%3E%3Cpath d='M18 30v4'/%3E%3Cpath d='M26 24v16'/%3E%3Cpath d='M34 18v28'/%3E%3Cpath d='M42 26v12'/%3E%3Cpath d='M50 31v2'/%3E%3C/g%3E%3C/svg%3E">
+<link rel="stylesheet" href="/assets/app.css">
+</head>
+<body>
+<div class="backdrop" aria-hidden="true"></div>
+
+<div class="shell">
+  <aside class="sidebar">
+    <div class="brand">
+      <div class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+          <path d="M4 11v2"/><path d="M8 7v10"/><path d="M12 4v16"/><path d="M16 8v8"/><path d="M20 11v2"/>
+        </svg>
+      </div>
+      <div class="brand-copy">
+        <div class="brand-name">typi3t</div>
+        <div class="brand-sub">دیکتهٔ آفلاین</div>
+      </div>
+    </div>
+
+    <nav class="nav" aria-label="بخش‌ها">
+      <button class="nav-item" data-page="home">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/><path d="M12 18v3"/></svg>
+        <span>دیکته</span>
+      </button>
+      <button class="nav-item" data-page="studio">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 15v-2a8 8 0 0 1 16 0v2"/><rect x="3" y="14" width="4" height="7" rx="1.6"/><rect x="17" y="14" width="4" height="7" rx="1.6"/><path d="M7 21h10"/></svg>
+        <span>استودیو</span>
+        <em class="tag">به‌زودی</em>
+      </button>
+      <button class="nav-item" data-page="translate">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3c2.6 2.7 4 5.7 4 9s-1.4 6.3-4 9c-2.6-2.7-4-5.7-4-9s1.4-6.3 4-9Z"/></svg>
+        <span>ترجمه</span>
+        <em class="tag">به‌زودی</em>
+      </button>
+      <button class="nav-item" data-page="models">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3 8 4.5v9L12 21l-8-4.5v-9L12 3Z"/><path d="m4 7.5 8 4.5 8-4.5"/><path d="M12 12v9"/></svg>
+        <span>مدل‌ها</span>
+      </button>
+      <button class="nav-item" data-page="settings">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h10"/><path d="M18 7h2"/><circle cx="16" cy="7" r="2"/><path d="M4 17h4"/><path d="M12 17h8"/><circle cx="10" cy="17" r="2"/></svg>
+        <span>تنظیمات</span>
+      </button>
+    </nav>
+
+    <div class="sidebar-foot">
+      <div class="core-state" id="core-state">
+        <span class="status-dot"></span>
+        <span id="core-state-text">در حال اتصال…</span>
+      </div>
+      <div class="version">typi3t <span id="version">0.1.0</span></div>
+    </div>
+  </aside>
+
+  <main class="main">
+    <header class="topbar">
+      <div class="titles">
+        <h1 id="page-title">دیکته</h1>
+        <p id="page-sub">دیکتهٔ فارسی آفلاین، در محل نشانگر</p>
+      </div>
+      <div class="top-actions" id="top-actions"></div>
+    </header>
+
+    <!-- ── Home ─────────────────────────────────────────────── -->
+    <section class="page" id="page-home">
+      <div class="hero card">
+        <div class="hero-body">
+          <div class="eyebrow"><span class="pulse"></span> ۱۰۰٪ آفلاین · روی همین دستگاه</div>
+          <h2>نگه دار، حرف بزن، رها کن.</h2>
+          <p>هر جا که نشانگر متن است — ادیتور، مرورگر، واتساپ — فارسی طبیعی صحبت کن. متن همان لحظه تایپ می‌شود.</p>
+          <div class="keyrow" id="hero-hotkey">
+            <span class="key">Ctrl</span><span class="plus">+</span>
+            <span class="key">Alt</span><span class="plus">+</span>
+            <span class="key">Space</span>
+          </div>
+          <div class="hero-actions">
+            <button class="btn primary" data-page="settings">باز کردن تنظیمات</button>
+            <button class="btn ghost" data-page="models">وضعیت مدل‌ها</button>
+          </div>
+        </div>
+        <div class="hero-visual" aria-hidden="true">
+          <div class="pill-demo">
+            <span class="pill-live"></span>
+            <span class="pill-label">در حال شنیدن…</span>
+            <span class="eq"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>
+          </div>
+          <div class="pill-shadow"></div>
+          <div class="hero-caption">همین حالا در هر برنامه‌ای امتحان کن</div>
+        </div>
+      </div>
+
+      <div class="grid four" id="home-stats"></div>
+
+      <div class="grid two">
+        <article class="card next-card">
+          <div class="next-icon studio">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4"/><path d="m7 9 5-5 5 5"/><path d="M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></svg>
+          </div>
+          <div>
+            <h3>استودیو</h3>
+            <p>فایل صوتی را بکش و رها کن؛ رونویسی با تایم‌استمپ، دیاریزیشن و ادیتور RTL. خروجی txt / srt / json.</p>
+            <button class="link-btn" data-page="studio">پیش‌نمایش بخش ←</button>
+          </div>
+        </article>
+        <article class="card next-card">
+          <div class="next-icon translate">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h10"/><path d="M9 3v2c0 4.5-2.2 7.6-6 9"/><path d="M5 9c1 3 3.2 5 6 6"/><path d="m13 20 4-11 4 11"/><path d="M14.5 16h5"/></svg>
+          </div>
+          <div>
+            <h3>ترجمه</h3>
+            <p>متن یا صدا را بده، ترجمهٔ متنی و شنیداری بگیر. provider قابل انتخاب: آنلاین سازگار با OpenAI/Ollama یا آفلاین.</p>
+            <button class="link-btn" data-page="translate">پیش‌نمایش بخش ←</button>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <!-- ── Studio ───────────────────────────────────────────── -->
+    <section class="page" id="page-studio">
+      <div class="card coming">
+        <div class="coming-badge">فاز بعدی</div>
+        <h2>استودیو رونویسی</h2>
+        <p>قلب پردازش دسته‌ای typi3t. هستهٔ آن از قبل وجود دارد (<code>transcribe --diarize</code>)؛ این صفحه جریان کار را ساده می‌کند.</p>
+        <div class="dropzone" id="studio-drop">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4"/><path d="m7 9 5-5 5 5"/><path d="M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></svg>
+          <strong>فایل صوتی را اینجا رها کن</strong>
+          <span>WAV / FLAC / OGG — MP3 و M4A پس از افزودن ffmpeg</span>
+        </div>
+        <div class="steps">
+          <div class="step"><b>۱</b><span>آپلود و صف</span></div>
+          <div class="step"><b>۲</b><span>رونویسی + گوینده</span></div>
+          <div class="step"><b>۳</b><span>ویرایش متن</span></div>
+          <div class="step"><b>۴</b><span>ذخیرهٔ txt / srt / json</span></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ── Translate ────────────────────────────────────────── -->
+    <section class="page" id="page-translate">
+      <div class="card coming">
+        <div class="coming-badge">فاز بعدی</div>
+        <h2>ترجمهٔ متنی و شنیداری</h2>
+        <p>طرح اولیه بر پایهٔ همان دیکته و یک provider قابل انتخاب. پیش‌فرض آفلاین است؛ ارسال به سرویس آنلاین با نشانگر واضح انجام می‌شود.</p>
+        <div class="translate-demo">
+          <div class="tr-pane">
+            <div class="tr-head"><span>فارسی</span><em>تشخیص خودکار</em></div>
+            <div class="tr-body muted">سلام، این یک نمونهٔ ترجمه است…</div>
+          </div>
+          <button class="tr-swap" title="جابه‌جایی زبان‌ها" aria-label="جابه‌جایی">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 7h11"/><path d="m15 4 3 3-3 3"/><path d="M17 17H6"/><path d="m9 20-3-3 3-3"/></svg>
+          </button>
+          <div class="tr-pane">
+            <div class="tr-head"><span>English</span><em>ترجمه</em></div>
+            <div class="tr-body muted">Hello, this is a translation sample…</div>
+          </div>
+        </div>
+        <div class="chiprow">
+          <span class="chip">متن → متن</span>
+          <span class="chip">صدا → متن → ترجمه</span>
+          <span class="chip">پخش TTS ترجمه</span>
+          <span class="chip">OpenAI-compatible / Ollama</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- ── Models ───────────────────────────────────────────── -->
+    <section class="page" id="page-models">
+      <div class="section-head">
+        <div>
+          <h2>مدل‌ها و فایل‌های محلی</h2>
+          <p>این صفحه فقط می‌خواند؛ حذف یا دانلود خودکار مدل هنوز فعال نیست.</p>
+        </div>
+        <button class="btn ghost" id="models-refresh">بررسی مجدد</button>
+      </div>
+      <div class="grid three" id="model-cards"></div>
+      <div class="card note-card">
+        <h3>یادداشت مجوز</h3>
+        <p>Shenava موتور پیش‌فرض فارسی است. tinyasr اختیاری و GPL-3.0 است؛ عمداً در بستهٔ نصب قرار نمی‌گیرد. مدل‌های دیاریزیشن (pyannote + CAM++) برای کلاس و جلسه استفاده می‌شوند.</p>
+      </div>
+    </section>
+
+    <!-- ── Settings ─────────────────────────────────────────── -->
+    <section class="page" id="page-settings">
+      <form id="settings-form" autocomplete="off" novalidate>
+        <div class="settings-grid">
+          <!-- Engine -->
+          <section class="card config-card">
+            <div class="card-head">
+              <div class="card-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="4"/><path d="M9 9h6v6H9z"/></svg></div>
+              <div><h3>موتور و مدل</h3><p>تشخیص گفتار و محل فایل‌های مدل</p></div>
+            </div>
+
+            <div class="field">
+              <span class="field-label">موتور تشخیص</span>
+              <div class="segmented" role="radiogroup" aria-label="موتور تشخیص">
+                <label><input type="radio" name="backend" value="shenava"><span>Shenava <small>فارسی</small></span></label>
+                <label><input type="radio" name="backend" value="tinyasr"><span>tinyasr <small>fa/en</small></span></label>
+                <label><input type="radio" name="backend" value="fake"><span>آزمایشی</span></label>
+              </div>
+              <p class="hint" id="engine-hint"></p>
+            </div>
+
+            <div class="field">
+              <label class="field-label" for="model_dir">پوشهٔ مدل Shenava</label>
+              <div class="input-row">
+                <input dir="ltr" id="model_dir" name="model_dir" placeholder="C:\...\models\shenava" spellcheck="false">
+                <button type="button" class="btn ghost small" data-browse="model_dir">انتخاب…</button>
+              </div>
+              <p class="status-line" id="model-status"></p>
+            </div>
+
+            <div class="field">
+              <label class="field-label" for="tinyasr_dir">پوشهٔ tinyasr</label>
+              <div class="input-row">
+                <input dir="ltr" id="tinyasr_dir" name="tinyasr_dir" placeholder="C:\...\models\tinyasr" spellcheck="false">
+                <button type="button" class="btn ghost small" data-browse="tinyasr_dir">انتخاب…</button>
+              </div>
+              <p class="status-line" id="tinyasr-status"></p>
+            </div>
+
+            <div class="field-row">
+              <div class="field">
+                <label class="field-label" for="tinyasr_beam">beam (tinyasr)</label>
+                <input type="number" id="tinyasr_beam" name="tinyasr_beam" min="0" max="16" step="1">
+              </div>
+              <div class="field">
+                <label class="field-label" for="tinyasr_langs">زبان‌ها (tinyasr)</label>
+                <input dir="ltr" id="tinyasr_langs" name="tinyasr_langs" placeholder="fa">
+              </div>
+            </div>
+          </section>
+
+          <!-- Dictation -->
+          <section class="card config-card">
+            <div class="card-head">
+              <div class="card-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/><path d="M12 18v3"/></svg></div>
+              <div><h3>دیکته و نمایش</h3><p>کلید میانبر، تزریق متن و ظاهر نوار</p></div>
+            </div>
+
+            <div class="field">
+              <label class="field-label" for="hotkey">هات‌کی</label>
+              <div class="input-row">
+                <input dir="ltr" id="hotkey" name="hotkey" placeholder="ctrl+alt+space" spellcheck="false">
+                <button type="button" class="btn ghost small" id="hotkey-capture">ضبط کلید</button>
+              </div>
+              <p class="hint">حداقل یک Modifier لازم است (Ctrl / Alt / Shift / Win). Esc هنگام ضبط، ضبط را لغو می‌کند.</p>
+            </div>
+
+            <div class="field">
+              <span class="field-label">حالت هات‌کی</span>
+              <div class="segmented" role="radiogroup" aria-label="حالت هات‌کی">
+                <label><input type="radio" name="hotkey_mode" value="push-to-talk"><span>نگه‌داشتن <small>Push-to-talk</small></span></label>
+                <label><input type="radio" name="hotkey_mode" value="toggle"><span>کلید تغییر وضعیت <small>Toggle</small></span></label>
+              </div>
+            </div>
+
+            <div class="field-row">
+              <div class="field">
+                <label class="field-label" for="language">زبان</label>
+                <input dir="ltr" id="language" name="language" placeholder="fa">
+              </div>
+              <div class="field">
+                <label class="field-label" for="inject_method">تزریق متن</label>
+                <select id="inject_method" name="inject_method">
+                  <option value="sendinput">SendInput (سریع)</option>
+                  <option value="clipboard">کلیپ‌بورد (سازگار)</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="field">
+              <label class="field-label" for="overlay_style">نمای روی صفحه</label>
+              <select id="overlay_style" name="overlay_style">
+                <option value="pill">قرص شیشه‌ای (pill)</option>
+                <option value="tk">نوار سادهٔ Tk</option>
+              </select>
+              <p class="hint">اگر pill در دسترس نباشد، خودکار به نوار Tk برمی‌گردد.</p>
+            </div>
+
+            <div class="switch-list">
+              <label class="switch-row">
+                <span><b>تایپ حین حرف‌زدن</b><small>متن در مکث‌های کوتاه تایپ می‌شود</small></span>
+                <input type="checkbox" id="streaming" name="streaming"><i class="switch"></i>
+              </label>
+              <label class="switch-row">
+                <span><b>پیش‌نمایش زنده</b><small>متن تشخیص‌داده‌شده روی نوار دیده شود</small></span>
+                <input type="checkbox" id="preview" name="preview"><i class="switch"></i>
+              </label>
+            </div>
+          </section>
+
+          <!-- Audio -->
+          <section class="card config-card">
+            <div class="card-head">
+              <div class="card-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 10v4"/><path d="M8 6v12"/><path d="M12 3v18"/><path d="M16 7v10"/><path d="M20 10v4"/></svg></div>
+              <div><h3>میکروفن و سیستم</h3><p>منبع صدا، دستگاه، تست و پروفایل محیط</p></div>
+            </div>
+
+            <div class="field">
+              <span class="field-label">منبع صدا</span>
+              <div class="segmented" role="radiogroup" aria-label="منبع صدا">
+                <label><input type="radio" name="capture_source" value="microphone"><span>میکروفن</span></label>
+                <label><input type="radio" name="capture_source" value="system"><span>صدای سیستم <small>کلاس آنلاین</small></span></label>
+              </div>
+              <p class="hint" id="source-hint"></p>
+            </div>
+
+            <div class="field">
+              <label class="field-label" for="device">میکروفن</label>
+              <div class="input-row">
+                <select id="device" name="device"></select>
+                <button type="button" class="btn ghost small" id="devices-refresh">تازه‌سازی</button>
+                <button type="button" class="btn ghost small" id="device-probe">تست ۱ ثانیه</button>
+              </div>
+              <div class="meter" id="probe-meter"><span></span></div>
+              <p class="status-line" id="probe-status"></p>
+            </div>
+
+            <div class="switch-list">
+              <label class="switch-row">
+                <span><b>ترجیح WASAPI</b><small>مسیر ورودی کم‌تأخیرتر ویندوز</small></span>
+                <input type="checkbox" id="prefer_wasapi" name="prefer_wasapi"><i class="switch"></i>
+              </label>
+              <label class="switch-row">
+                <span><b>اجرای خودکار در شروع ویندوز</b><small>یک فایل در پوشهٔ Startup ساخته می‌شود</small></span>
+                <input type="checkbox" id="autostart" name="autostart"><i class="switch"></i>
+              </label>
+            </div>
+
+            <div class="field">
+              <label class="field-label" for="profile">پروفایل محیط</label>
+              <select id="profile" name="profile">
+                <option value="normal">عادی</option>
+                <option value="classroom">کلاس درس / میکروفن دور</option>
+              </select>
+              <p class="hint">پروفایل «کلاس درس» حسگر گفتار را حساس‌تر و مکث را بلندتر می‌کند.</p>
+            </div>
+          </section>
+
+          <!-- Rules -->
+          <section class="card config-card">
+            <div class="card-head">
+              <div class="card-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 5h9a3 3 0 0 1 3 3v11"/><path d="m14 16 3 3 3-3"/><path d="M5 9h5"/><path d="M5 13h5"/></svg></div>
+              <div><h3>دیکشنری جایگزینی</h3><p>عبارت شنیده‌شده ← متنی که باید تایپ شود</p></div>
+            </div>
+            <p class="hint">فقط کل عبارت جایگزین می‌شود؛ فاصله و نیم‌فاصله یکی گرفته می‌شوند. برای اسم‌های خاص و اصطلاحات ثابت مفید است.</p>
+            <div class="rules" id="rules"></div>
+            <div class="rule-add">
+              <input id="rule-heard" placeholder="شنیده‌شده" aria-label="عبارت شنیده‌شده">
+              <span class="rule-arrow">←</span>
+              <input id="rule-fixed" placeholder="متن درست" aria-label="متن درست">
+              <button type="button" class="btn primary small" id="rule-add-btn">افزودن</button>
+            </div>
+          </section>
+        </div>
+
+        <div class="savebar">
+          <div class="savebar-info">
+            <span class="dirty-dot" id="dirty-dot"></span>
+            <span id="save-state">تغییرات ذخیره شده است</span>
+            <span class="sep">·</span>
+            <button type="button" class="link-btn" id="open-config-folder">پوشهٔ تنظیمات</button>
+          </div>
+          <div class="savebar-actions">
+            <button type="button" class="btn ghost" id="settings-close">بستن</button>
+            <button type="submit" class="btn primary" id="settings-save">ذخیره تغییرات</button>
+          </div>
+        </div>
+      </form>
+    </section>
+  </main>
+</div>
+
+<div class="toasts" id="toasts" aria-live="polite"></div>
+<div class="busy hidden" id="busy"><span class="spinner"></span></div>
+
+<script src="/assets/app.js"></script>
+</body>
+</html>

@@ -47,6 +47,16 @@ typi3t خودش هنوز فایل `LICENSE` ندارد. تصمیم مجوز پر
   `models\diarization` باشد، خودکار داخل نصب‌کننده می‌رود
   (`build.ps1 -DiarizationDir ...`).
 
+## فونت رابط وب (داخل برنامه)
+
+| جزء | نقش | مجوز |
+| --- | --- | --- |
+| **Vazirmatn** (`webui/assets/fonts/*.woff2`) | فونت فارسی/لاتین رابط | SIL OFL-1.1 |
+
+- منبع: <https://github.com/rastikerdar/vazirmatn>
+- متن کامل مجوز: `clients/windows/typi3t_client/webui/assets/fonts/OFL.txt`
+- OFL اجازهٔ باندل و توزیع همراه نرم‌افزار را می‌دهد؛ نام فونت نباید تغییر کند.
+
 ## سیاست
 
 - هیچ جزء GPL به‌طور پیش‌فرض داخل نصب‌کننده نیست.

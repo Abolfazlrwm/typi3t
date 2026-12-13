@@ -222,13 +222,14 @@ CLIENT_SUBCOMMANDS = (
     "inject",
     "selftest",
     "settings",
+    "ui",
     "config",
 )
 
 # These inspect or edit local state only: no core, no model, no single-instance
 # guard (a dictation session may already be running). selftest is not here: it
 # pings the core, so the launcher starts one for it like a normal run.
-CLIENT_STANDALONE = ("settings", "config", "devices", "probe", "inject")
+CLIENT_STANDALONE = ("settings", "ui", "config", "devices", "probe", "inject")
 
 
 def client_command(
