@@ -165,6 +165,45 @@ def browser_candidates() -> list[Path]:
     return unique
 
 
+def work_area() -> tuple[int, int, int, int] | None:
+    """Return (left, top, width, height) of the usable desktop, if known."""
+    if os.name != "nt":
+        return None
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        rect = wintypes.RECT()
+        # SPI_GETWORKAREA: excludes the taskbar, so the save bar stays visible.
+        if not ctypes.windll.user32.SystemParametersInfoW(
+            0x0030, 0, ctypes.byref(rect), 0
+        ):
+            return None
+        width = int(rect.right - rect.left)
+        height = int(rect.bottom - rect.top)
+        if width <= 0 or height <= 0:
+            return None
+        return int(rect.left), int(rect.top), width, height
+    except Exception:  # noqa: BLE001 - geometry is a nicety, never a blocker
+        return None
+
+
+def window_flags() -> list[str]:
+    """Size and centre the --app window inside the desktop work area."""
+    work = work_area()
+    if work is None:
+        return ["--window-size=1180,820"]
+    left, top, area_w, area_h = work
+    width = max(760, min(1280, area_w - 80))
+    height = max(560, min(860, area_h - 60))
+    x = left + max(0, (area_w - width) // 2)
+    y = top + max(0, (area_h - height) // 2)
+    return [
+        "--window-size=%d,%d" % (width, height),
+        "--window-position=%d,%d" % (x, y),
+    ]
+
+
 # -- shell -----------------------------------------------------------------
 
 
@@ -266,8 +305,7 @@ class WebShell:
                 "--no-first-run",
                 "--no-default-browser-check",
                 "--disable-features=Translate,msEdgeTranslate",
-                "--window-size=1180,820",
-            ]
+            ] + window_flags()
             if profile is not None:
                 command.append("--user-data-dir=" + str(profile))
             try:

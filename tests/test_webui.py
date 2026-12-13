@@ -16,6 +16,7 @@ from typi3t_client.webui.server import (  # noqa: E402
     WebShell,
     form_from_payload,
     browser_candidates,
+    window_flags,
 )
 
 
@@ -208,6 +209,15 @@ class BrowserTests(unittest.TestCase):
         for candidate in browser_candidates():
             self.assertTrue(candidate.is_file())
             self.assertIn(candidate.name.lower(), ("msedge.exe", "chrome.exe"))
+
+    def test_window_flags_fit_the_desktop(self):
+        flags = window_flags()
+        size = next(flag for flag in flags if flag.startswith("--window-size="))
+        width, height = (int(part) for part in size.split("=", 1)[1].split(","))
+        self.assertGreaterEqual(width, 760)
+        self.assertLessEqual(width, 1280)
+        self.assertGreaterEqual(height, 560)
+        self.assertLessEqual(height, 860)
 
 
 if __name__ == "__main__":
