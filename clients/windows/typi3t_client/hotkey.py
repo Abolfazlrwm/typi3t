@@ -104,8 +104,17 @@ def _key_to_vk(name: str) -> int:
     raise HotkeyError("unknown key: %r" % name)
 
 
-def parse_hotkey(spec: str) -> tuple[int, int]:
-    """Parse ``ctrl+alt+space`` into ``(modifiers, virtual_key)``."""
+def _is_function_key(vk: int) -> bool:
+    return 0x70 <= vk <= 0x87  # VK_F1 .. VK_F24
+
+
+def parse_hotkey(spec: str, allow_bare: bool = False) -> tuple[int, int]:
+    """Parse ``ctrl+alt+space`` into ``(modifiers, virtual_key)``.
+
+    A bare key is rejected unless it is a function key (F1-F24), which works on
+    its own as a dictation hotkey. ``allow_bare`` relaxes that for internal
+    listeners such as the Escape-to-cancel tap.
+    """
     parts = [part for part in re.split(r"\s*\+\s*", spec.strip()) if part]
     if not parts:
         raise HotkeyError("hotkey is empty")
@@ -124,7 +133,7 @@ def parse_hotkey(spec: str) -> tuple[int, int]:
 
     if key is None:
         raise HotkeyError("hotkey must contain a key: %r" % spec)
-    if modifiers == 0:
+    if modifiers == 0 and not allow_bare and not _is_function_key(key):
         raise HotkeyError("hotkey must contain at least one modifier: %r" % spec)
 
     return modifiers, key
@@ -133,9 +142,15 @@ def parse_hotkey(spec: str) -> tuple[int, int]:
 class HotkeyListener:
     """Background thread that turns a global hotkey into toggle callbacks."""
 
-    def __init__(self, spec: str, callback, hotkey_id: int = 0x5459):
+    def __init__(
+        self,
+        spec: str,
+        callback,
+        hotkey_id: int = 0x5459,
+        allow_bare: bool = False,
+    ):
         self.spec = spec
-        self.modifiers, self.virtual_key = parse_hotkey(spec)
+        self.modifiers, self.virtual_key = parse_hotkey(spec, allow_bare=allow_bare)
         self._callback = callback
         self._hotkey_id = hotkey_id
         self._thread: threading.Thread | None = None
@@ -233,9 +248,10 @@ class KeyboardHookListener:
         on_press,
         on_release=None,
         suppress: bool = True,
+        allow_bare: bool = False,
     ) -> None:
         self.spec = spec
-        self.modifiers, self.virtual_key = parse_hotkey(spec)
+        self.modifiers, self.virtual_key = parse_hotkey(spec, allow_bare=allow_bare)
         self._on_press = on_press
         self._on_release = on_release or (lambda: None)
         self._suppress = suppress

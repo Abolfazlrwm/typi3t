@@ -46,6 +46,7 @@ from ..config import (
     load_config,
     save_config,
 )
+from ..history import clear_entries, delete_entry, load_entries
 from ..settings import config_from_form, guessed_model_dir, guessed_tinyasr_dir
 from ..systemaudio import probe_loopback
 from .dialogs import pick_folder, save_file
@@ -104,6 +105,10 @@ def form_from_payload(payload: dict) -> dict:
         "tinyasr_langs": payload.get("tinyasr_langs") or "fa",
         "hotkey": payload.get("hotkey") or "",
         "hotkey_mode": payload.get("hotkey_mode") or "push-to-talk",
+        "cancel_on_escape": bool(payload.get("cancel_on_escape", True)),
+        "save_history": bool(payload.get("save_history", True)),
+        "polish": bool(payload.get("polish")),
+        "polish_prompt": payload.get("polish_prompt") or "",
         "language": payload.get("language") or "fa",
         "device": device,
         "device_key": payload.get("device_key") or "",
@@ -723,6 +728,10 @@ class WebShell:
                 return self._send_json(http, 200, self._devices_payload())
             if path == "/api/models":
                 return self._send_json(http, 200, self._models_payload())
+            if path == "/api/history":
+                return self._send_json(
+                    http, 200, {"ok": True, "entries": load_entries()}
+                )
             if path == "/api/ping":
                 return self._send_json(http, 200, {"ok": True})
             if path == "/api/studio/history":
@@ -806,6 +815,12 @@ class WebShell:
             return self._send_json(
                 http, 200, self._translate_tts_install(payload)
             )
+        if path == "/api/history/delete":
+            deleted = delete_entry(str(payload.get("id") or ""))
+            return self._send_json(http, 200, {"ok": True, "deleted": deleted})
+        if path == "/api/history/clear":
+            removed = clear_entries()
+            return self._send_json(http, 200, {"ok": True, "removed": removed})
         if path == "/api/close":
             self.request_close(payload.get("page"))
             return self._send_json(http, 200, {"ok": True})

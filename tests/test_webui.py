@@ -1,11 +1,13 @@
 import http.cookiejar
 import json
+import os
 import sys
 import tempfile
 import unittest
 import urllib.error
 import urllib.request
 from pathlib import Path
+from unittest import mock
 from urllib.parse import quote
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -61,6 +63,20 @@ class FormPayloadTests(unittest.TestCase):
         with self.assertRaises(ConfigError):
             form_from_payload(payload(device="left"))
 
+    def test_new_dictation_flags_are_mapped(self):
+        form = form_from_payload(
+            payload(
+                cancel_on_escape=False,
+                save_history=False,
+                polish=True,
+                polish_prompt="فقط نقطه‌گذاری",
+            )
+        )
+        self.assertFalse(form["cancel_on_escape"])
+        self.assertFalse(form["save_history"])
+        self.assertTrue(form["polish"])
+        self.assertEqual(form["polish_prompt"], "فقط نقطه‌گذاری")
+
 
 class WebShellTests(unittest.TestCase):
     def setUp(self):
@@ -68,6 +84,12 @@ class WebShellTests(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
         self.config_file = Path(self.tmp.name) / "client.json"
         save_config(ClientConfig(hotkey="ctrl+alt+space"), self.config_file)
+        env = mock.patch.dict(
+            os.environ,
+            {"TYPI3T_HISTORY": str(Path(self.tmp.name) / "history.json")},
+        )
+        env.start()
+        self.addCleanup(env.stop)
 
         self.shell = WebShell(self.config_file, idle_seconds=120, close_grace=2).start()
         self.addCleanup(self.shell.stop)
@@ -140,13 +162,38 @@ class WebShellTests(unittest.TestCase):
         self.assertEqual(saved.backend, "fake")
         self.assertEqual(saved.replacements, {"کد": "code"})
 
+    def test_save_persists_dictation_flags(self):
+        body = payload(
+            cancel_on_escape=False,
+            save_history=False,
+            polish=True,
+            polish_prompt="فقط نقطه‌گذاری",
+        )
+        response = self.post("/api/config", body)
+        self.assertEqual(response.status, 200)
+
+        saved = load_config(self.config_file)
+        self.assertFalse(saved.cancel_on_escape)
+        self.assertFalse(saved.save_history)
+        self.assertTrue(saved.polish)
+        self.assertEqual(saved.polish_prompt, "فقط نقطه‌گذاری")
+
     def test_invalid_hotkey_returns_400(self):
         with self.assertRaises(urllib.error.HTTPError) as caught:
-            self.post("/api/config", payload(hotkey="f9"))
+            self.post("/api/config", payload(hotkey="space"))
         self.assertEqual(caught.exception.code, 400)
         error = json.loads(caught.exception.read().decode("utf-8"))
         self.assertIn("modifier", error["error"])
         self.assertEqual(load_config(self.config_file).hotkey, "ctrl+alt+space")
+
+    def test_bare_function_key_is_a_valid_hotkey(self):
+        response = self.post("/api/config", payload(hotkey="f9"))
+        self.assertEqual(response.status, 200)
+        self.assertEqual(load_config(self.config_file).hotkey, "f9")
+        values = json.loads(self.get("/api/config").read().decode("utf-8"))["values"]
+        self.assertTrue(values["cancel_on_escape"])
+        self.assertTrue(values["save_history"])
+        self.assertFalse(values["polish"])
 
     def test_unknown_config_key_keeps_the_rest(self):
         data = json.loads(self.get("/api/config").read().decode("utf-8"))
@@ -156,6 +203,26 @@ class WebShellTests(unittest.TestCase):
         saved = load_config(self.config_file)
         self.assertEqual(saved.hotkey, "ctrl+alt+space")
         self.assertFalse(data["meta"]["autostart"])
+
+    def test_history_endpoints(self):
+        from typi3t_client.history import append_entry
+
+        entry = append_entry("سلام دنیا")
+        data = json.loads(self.get("/api/history").read().decode("utf-8"))
+        self.assertTrue(data["ok"])
+        self.assertEqual(data["entries"][0]["id"], entry["id"])
+        self.assertEqual(data["entries"][0]["text"], "سلام دنیا")
+
+        self.post("/api/history/delete", {"id": entry["id"]})
+        data = json.loads(self.get("/api/history").read().decode("utf-8"))
+        self.assertEqual(data["entries"], [])
+
+        append_entry("یک")
+        append_entry("دو")
+        cleared = json.loads(
+            self.post("/api/history/clear", {}).read().decode("utf-8")
+        )
+        self.assertEqual(cleared["removed"], 2)
 
     def test_devices_and_models_endpoints(self):
         devices = json.loads(self.get("/api/devices").read().decode("utf-8"))

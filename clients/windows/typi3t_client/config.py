@@ -24,6 +24,10 @@ class ClientConfig:
     token: str = ""
     hotkey: str = "ctrl+alt+space"
     hotkey_mode: str = "push-to-talk"
+    cancel_on_escape: bool = True
+    save_history: bool = True
+    polish: bool = False
+    polish_prompt: str = ""
     language: str = "fa"
     sample_rate: int = 16000
     device: int | None = None
@@ -98,6 +102,16 @@ class ClientConfig:
             raise ConfigError("tinyasr_langs must be a string")
         if not self.hotkey:
             raise ConfigError("hotkey must not be empty")
+        if not isinstance(self.cancel_on_escape, bool):
+            raise ConfigError("cancel_on_escape must be a boolean")
+        if not isinstance(self.save_history, bool):
+            raise ConfigError("save_history must be a boolean")
+        if not isinstance(self.polish, bool):
+            raise ConfigError("polish must be a boolean")
+        if not isinstance(self.polish_prompt, str):
+            raise ConfigError("polish_prompt must be a string")
+        if len(self.polish_prompt) > 2000:
+            raise ConfigError("polish_prompt is too long")
         if not 0.0 <= self.stream_threshold <= 1.0:
             raise ConfigError("stream_threshold must be between 0 and 1")
         if self.stream_silence_seconds <= 0:

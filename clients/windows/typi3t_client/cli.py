@@ -23,6 +23,7 @@ from .capture import (
 )
 from .config import ClientConfig, ConfigError, config_path, load_config, save_config
 from .controller import DictationController
+from .history import append_entry as record_history
 from .hotkey import HotkeyError, HotkeyListener, KeyboardHookListener
 from .inject import InjectionError, inject_text
 from .ipc import CoreError, VoiceClient
@@ -406,6 +407,12 @@ def _cmd_run(args: argparse.Namespace) -> int:
             flush=True,
         )
         config.streaming = True
+    if config.polish and config.streaming:
+        print(
+            "[polish] AI polish needs the whole transcript; streaming is off for this run",
+            flush=True,
+        )
+        config.streaming = False
 
     client = _client(config)
     try:
@@ -429,8 +436,62 @@ def _cmd_run(args: argparse.Namespace) -> int:
     overlay = None
     tray = None
     ui_name = "console"
+    escape_lock = threading.Lock()
+    escape_listener = None
+    polished_text = {"value": ""}
+
+    def inject_processed(text: str, method: str = "sendinput") -> int:
+        """Polish the transcript (opt-in) before typing it."""
+        if config.polish and text.strip():
+            try:
+                from .webui.polish import polish_text
+
+                polished = polish_text(
+                    text, instruction=config.polish_prompt
+                )
+                if polished and polished != text:
+                    print(
+                        "[polish] %d -> %d chars"
+                        % (len(text), len(polished)),
+                        flush=True,
+                    )
+                    text = polished
+                polished_text["value"] = text
+            except Exception as exc:  # noqa: BLE001 - polish must not block dictation
+                print("[polish] skipped: %s" % exc, file=sys.stderr)
+        return inject_text(text, method=method)
+
+    def set_escape_listener(active: bool) -> None:
+        """Register Esc only while dictating so other apps keep their Esc."""
+        nonlocal escape_listener
+        if not config.cancel_on_escape:
+            return
+        with escape_lock:
+            if active and escape_listener is None:
+                tap = HotkeyListener(
+                    "escape",
+                    lambda: controller.request_cancel(),
+                    hotkey_id=0x545A,
+                    allow_bare=True,
+                )
+                try:
+                    tap.start()
+                except HotkeyError as exc:
+                    print(
+                        "[hotkey] Esc cancel disabled: %s" % exc,
+                        file=sys.stderr,
+                    )
+                    return
+                escape_listener = tap
+            elif not active and escape_listener is not None:
+                try:
+                    escape_listener.stop()
+                except Exception:  # noqa: BLE001 - teardown must not raise
+                    pass
+                escape_listener = None
 
     def ui_state(state: str) -> None:
+        set_escape_listener(state == "recording")
         if overlay is not None:
             overlay.show(state)
         if tray is not None:
@@ -450,12 +511,17 @@ def _cmd_run(args: argparse.Namespace) -> int:
     app = DictationApp(
         config,
         client=client,
+        injector=inject_processed,
         on_state=ui_state,
         on_partial=ui_partial,
         log=print,
     )
 
     def on_result(status: str, text: str) -> None:
+        typed = polished_text["value"] or text
+        polished_text["value"] = ""
+        if status == "done" and config.save_history and typed.strip():
+            record_history(typed)
         if overlay is None:
             return
         state = STATUS_STATES.get(status, "idle")
@@ -504,6 +570,7 @@ def _cmd_run(args: argparse.Namespace) -> int:
         if stop_event.is_set():
             return
         stop_event.set()
+        set_escape_listener(False)
         for handle in (listener, quit_listener):
             if handle is not None:
                 try:
@@ -533,12 +600,13 @@ def _cmd_run(args: argparse.Namespace) -> int:
 
     ui_label = ui_name if overlay is not None else "console"
     print(
-        "READY hotkey=%s mode=%s stream=%s preview=%s core=%s:%d inject=%s ui=%s quit=%s"
+        "READY hotkey=%s mode=%s stream=%s preview=%s polish=%s core=%s:%d inject=%s ui=%s quit=%s"
         % (
             config.hotkey,
             mode,
             "on" if config.streaming else "off",
             "on" if config.preview else "off",
+            "on" if config.polish else "off",
             config.host,
             config.port,
             config.inject_method,

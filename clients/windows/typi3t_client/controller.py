@@ -76,6 +76,20 @@ class DictationController:
         self._queue.put("stop")
         return True
 
+    def request_cancel(self) -> bool:
+        """Drop the current recording without transcribing or typing anything.
+
+        Only meaningful while recording; Esc while the model is already
+        running would race with injection, so later presses are ignored.
+        """
+        with self._lock:
+            if self._stopped or self._busy or not self._recording:
+                return False
+            self._pending += 1
+            self._idle.clear()
+        self._queue.put("cancel")
+        return True
+
     def wait_idle(self, timeout: float = 10.0) -> bool:
         return self._idle.wait(timeout)
 
@@ -94,6 +108,9 @@ class DictationController:
                     status = self._app.start()
                 elif command == "stop":
                     status = self._app.stop()
+                elif command == "cancel":
+                    self._app.cancel()
+                    status = "idle"
                 else:
                     status = self._app.toggle()
 

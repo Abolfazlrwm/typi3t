@@ -171,6 +171,31 @@ class ControllerTests(unittest.TestCase):
 
         controller.shutdown()
 
+    def test_cancel_while_recording_skips_transcription(self):
+        app = StartStopApp()
+        controller, results = self._controller(app)
+
+        self.assertTrue(controller.request_start())
+        self.assertTrue(controller.wait_idle(5))
+        self.assertTrue(controller.recording)
+
+        self.assertTrue(controller.request_cancel())
+        self.assertTrue(controller.wait_idle(5))
+        self.assertTrue(app.cancelled)
+        self.assertEqual(app.stopped, 0)
+        self.assertEqual(results, [])
+
+        controller.shutdown()
+
+    def test_cancel_without_recording_is_ignored(self):
+        app = StartStopApp()
+        controller, _results = self._controller(app)
+
+        self.assertFalse(controller.request_cancel())
+        self.assertFalse(app.cancelled)
+
+        controller.shutdown()
+
     def test_stop_without_start_is_ignored(self):
         app = StartStopApp()
         controller, _results = self._controller(app)

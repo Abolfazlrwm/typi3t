@@ -92,6 +92,12 @@ def config_from_form(base: ClientConfig, form: dict) -> ClientConfig:
         tinyasr_langs=_text(form.get("tinyasr_langs")) or "fa",
         hotkey=_text(form.get("hotkey")),
         hotkey_mode=mode,
+        cancel_on_escape=bool(
+            form.get("cancel_on_escape", base.cancel_on_escape)
+        ),
+        save_history=bool(form.get("save_history", base.save_history)),
+        polish=bool(form.get("polish", base.polish)),
+        polish_prompt=_text(form.get("polish_prompt", base.polish_prompt)),
         language=_text(form.get("language")) or "fa",
         device=device,
         device_key=_optional_path(form.get("device_key")),

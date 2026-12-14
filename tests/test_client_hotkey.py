@@ -47,6 +47,22 @@ class HotkeyParseTests(unittest.TestCase):
         with self.assertRaises(HotkeyError):
             parse_hotkey("space")
 
+    def test_bare_function_key_is_allowed(self):
+        modifiers, key = parse_hotkey("F9")
+        self.assertEqual(modifiers, 0)
+        self.assertEqual(key, 0x78)
+
+    def test_bare_letter_is_still_rejected(self):
+        with self.assertRaises(HotkeyError):
+            parse_hotkey("k")
+
+    def test_allow_bare_permits_escape(self):
+        modifiers, key = parse_hotkey("esc", allow_bare=True)
+        self.assertEqual(modifiers, 0)
+        self.assertEqual(key, 0x1B)
+        with self.assertRaises(HotkeyError):
+            parse_hotkey("esc")
+
     def test_rejects_missing_key(self):
         with self.assertRaises(HotkeyError):
             parse_hotkey("ctrl+alt")
@@ -126,6 +142,19 @@ class PushToTalkTests(unittest.TestCase):
 
         self.assertFalse(listener._handle_key(0x20, True))
         self.assertFalse(listener._handle_key(0x20, False))
+        self.assertEqual(events, ["press", "release"])
+
+    def test_bare_function_key_needs_no_modifiers(self):
+        events = []
+        listener = KeyboardHookListener(
+            "F9",
+            on_press=lambda: events.append("press"),
+            on_release=lambda: events.append("release"),
+        )
+        listener._user32 = FakeUser32(held=())
+
+        self.assertTrue(listener._handle_key(0x78, True))
+        self.assertTrue(listener._handle_key(0x78, False))
         self.assertEqual(events, ["press", "release"])
 
 

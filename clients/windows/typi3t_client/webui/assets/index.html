@@ -118,6 +118,20 @@
           </div>
         </article>
       </div>
+
+      <article class="card dictation-card">
+        <div class="dictation-head">
+          <div>
+            <h3>تاریخچهٔ دیکته</h3>
+            <p class="muted">آخرین متن‌هایی که در هر برنامه‌ای تایپ شدند؛ کپی کن یا پاک کن.</p>
+          </div>
+          <div class="dictation-tools">
+            <button type="button" class="btn ghost small" id="history-refresh">تازه‌سازی</button>
+            <button type="button" class="btn ghost small" id="history-clear">پاک کردن همه</button>
+          </div>
+        </div>
+        <div class="dictation-list" id="history-list"></div>
+      </article>
     </section>
 
     <!-- ── Studio ───────────────────────────────────────────── -->
@@ -386,7 +400,7 @@
                 <input dir="ltr" id="hotkey" name="hotkey" placeholder="ctrl+alt+space" spellcheck="false">
                 <button type="button" class="btn ghost small" id="hotkey-capture">ضبط کلید</button>
               </div>
-              <p class="hint">حداقل یک Modifier لازم است (Ctrl / Alt / Shift / Win). Esc هنگام ضبط، ضبط را لغو می‌کند.</p>
+              <p class="hint">حداقل یک Modifier لازم است (Ctrl / Alt / Shift / Win)؛ کلیدهای F1–F24 تنها هم مجازند. Esc هنگام ضبط، ضبط را لغو می‌کند.</p>
             </div>
 
             <div class="field">
@@ -429,6 +443,24 @@
                 <span><b>پیش‌نمایش زنده</b><small>متن تشخیص‌داده‌شده روی نوار دیده شود</small></span>
                 <input type="checkbox" id="preview" name="preview"><i class="switch"></i>
               </label>
+              <label class="switch-row">
+                <span><b>لغو با Esc</b><small>در حین دیکته، Esc ضبط را بدون تایپ دور می‌ریزد</small></span>
+                <input type="checkbox" id="cancel_on_escape" name="cancel_on_escape"><i class="switch"></i>
+              </label>
+              <label class="switch-row">
+                <span><b>تاریخچهٔ دیکته</b><small>۵۰ متن آخر در صفحهٔ دیکته نگه داشته شود</small></span>
+                <input type="checkbox" id="save_history" name="save_history"><i class="switch"></i>
+              </label>
+              <label class="switch-row">
+                <span><b>اصلاح با AI</b><small>متن با provider ترجمه ویرایش می‌شود (نیازمند تنظیم provider)</small></span>
+                <input type="checkbox" id="polish" name="polish"><i class="switch"></i>
+              </label>
+            </div>
+
+            <div class="field">
+              <label class="field-label" for="polish_prompt">دستور اصلاح (اختیاری)</label>
+              <textarea id="polish_prompt" name="polish_prompt" rows="3" placeholder="خالی = دستور پیش‌فرض: فقط نقطه‌گذاری و نگارش، بدون تغییر معنی"></textarea>
+              <p class="hint">AI polish متن را به provider ترجمه می‌فرستد و «تایپ حین حرف‌زدن» را برای آن اجرا خاموش می‌کند.</p>
             </div>
           </section>
 

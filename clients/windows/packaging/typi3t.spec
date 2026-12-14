@@ -46,7 +46,9 @@ client_analysis = Analysis(
     hiddenimports=[
         "pystray._win32",
         "soundcard",
+        "typi3t_client.history",
         "typi3t_client.webui.ava_tts",
+        "typi3t_client.webui.polish",
     ]
     + soundcard_hidden
     + ort_hidden,

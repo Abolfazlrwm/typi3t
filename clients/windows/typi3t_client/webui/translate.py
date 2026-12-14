@@ -466,6 +466,44 @@ def _translate_chunk(
     return text
 
 
+def complete_text(
+    system: str,
+    user: str,
+    settings: TranslateSettings,
+    api_key: str = "",
+    action: str = "درخواست",
+    temperature: float = 0.2,
+    timeout: float | None = None,
+) -> str:
+    """Run one OpenAI-compatible chat completion and return its text."""
+    payload = {
+        "model": settings.model,
+        "temperature": temperature,
+        "messages": [
+            {"role": "system", "content": system},
+            {"role": "user", "content": user},
+        ],
+    }
+    data = _request(
+        chat_endpoint(settings),
+        payload=payload,
+        api_key=api_key,
+        timeout=settings.timeout if timeout is None else timeout,
+        action=action,
+    )
+    choices = data.get("choices")
+    if not isinstance(choices, list) or not choices:
+        raise TranslateError("provider پاسخی برنگرداند (choices خالی است).")
+    first = choices[0] if isinstance(choices[0], dict) else {}
+    message = first.get("message") if isinstance(first.get("message"), dict) else {}
+    text = _content_text(message.get("content")).strip()
+    if not text and isinstance(first.get("text"), str):
+        text = first["text"].strip()
+    if not text:
+        raise TranslateError("پاسخ provider متن خالی داشت.")
+    return text
+
+
 def translate_text(
     text: str,
     settings: TranslateSettings,

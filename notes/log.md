@@ -913,5 +913,49 @@ MVP فاز ۱ با یک کلاینت بومی پایتون پیاده شد تا 
 - [ ] دانلود بقیه صداهای Piper از UI و نشانگر پیشرفت دانلود (فعلاً فقط busy).
 - [ ] tinylid و فیچرهای دیکته (هات‌کی تک‌کلید، Esc، تاریخچه، snippet، AI polish).
 
+---
+
+## ۲۰۲۶-۱۲-۱۴ - فیچرهای دیکته (Walkie-inspired)
+
+### تصمیم‌ها
+
+- **هات‌کی تک‌کلیدی:** `parse_hotkey` حالا کلیدهای `F1`–`F24` را بدون Modifier
+  می‌پذیرد (`_is_function_key`)؛ حروف/اعداد تنها همچنان رد می‌شوند. UI فاینگر
+  هم همین قاعده را دارد.
+- **Esc برای لغو:** listener «esc» فقط وقتی `ui_state == "recording"` است ثبت
+  می‌شود (`HotkeyListener(..., allow_bare=True, hotkey_id=0x545A)`) و بعد از
+  ضبط آزاد می‌شود؛ پس Esc برنامه‌های دیگر سالم می‌ماند. `DictationController`
+  دستور `cancel` و متد `request_cancel()` گرفت که `app.cancel()` را صدا می‌زند و
+  هیچ متنی تایپ نمی‌کند. با `cancel_on_escape=false` کامل خاموش می‌شود.
+- **تاریخچهٔ دیکته:** `history.py` فایل `dictation-history.json` را با قفل
+  thread-safe و نوشتن atomic (tmp + replace) مدیریت می‌کند؛ سقف ۵۰، هر متن حداکثر
+  ۴۰۰۰ نویسه، override با `TYPI3T_HISTORY`. daemon در `on_result` فقط برای
+  `status == "done"` می‌نویسد. endpointها: `GET /api/history`،
+  `POST /api/history/delete`، `POST /api/history/clear`.
+- **AI polish اختیاری:** `webui/polish.py` با `complete_text` همان provider ترجمه
+  کار می‌کند، دستور پیش‌فرض فقط نگارش/نقطه‌گذاری است، خطای provider باعث تایپ متن
+  خام می‌شود. `config.polish` + `polish_prompt` در تنظیمات؛ در `cli.py` برای این
+  حالت `streaming` خاموش می‌شود چون به متن کامل نیاز دارد. متن اصلاح‌شده همان است
+  که تایپ و در تاریخچه ثبت می‌شود.
+- **پوسته:** سوییچ‌های Esc/history/polish و textarea دستور در تنظیمات؛ کارت
+  تاریخچه در صفحهٔ خانه با کپی/حذف/پاک‌کردن و تازه‌سازی هنگام برگشت فوکوس.
+  `webui/__init__.py` lazy ماند تا daemon بدون `http.server` از polish استفاده کند.
+
+### تأیید
+
+- **۴۱۳ تست پاس** (۳ skip). تست‌های جدید: `tests/test_history.py` (ترتیب، سقف،
+  حذف/پاک‌کردن، فایل خراب، override محیط، ورودی‌های معیوب)، `tests/test_polish.py`
+  (متن خالی/بلند، مدل نبود، دستور پیش‌فرض/سفارشی، خطای provider، نتیجهٔ خالی)،
+  F-key و `allow_bare` در `test_client_hotkey.py`، `request_cancel` در
+  `test_client_controller.py`، و endpointها/فیلدهای جدید در `test_webui.py`.
+- `py_compile` روی فایل‌های تغییریافته و `node --check` روی `app.js` بدون خطا.
+
+### باقی‌مانده
+
+- [ ] snippet (جایگزینی عبارت کوتاه با متن بلند) و tinylid (نیازمند باینری Rust).
+- [ ] تست دستی کاربر: Esc در حین ضبط، هات‌کی F-key، کارت تاریخچه، polish با
+      provider واقعی، و بیلد/نصب‌کنندهٔ جدید.
+
+
 
 

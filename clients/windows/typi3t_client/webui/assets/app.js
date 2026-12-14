@@ -30,6 +30,7 @@
     deviceDefault: null,
     deviceError: "",
     models: null,
+    history: [],
     replacements: {},
     dirty: false,
     hotkeyCapture: false,
@@ -189,6 +190,7 @@
     }
     window.scrollTo(0, 0);
     if (page === "models" && !state.models) refreshModels();
+    if (page === "home") loadHistory();
     if (page === "studio") loadStudioHistory();
     if (page === "translate") loadTranslate();
     if (page !== "studio") {
@@ -237,6 +239,10 @@
     $("#overlay_style").value = values.overlay_style || "pill";
     $("#streaming").checked = !!values.streaming;
     $("#preview").checked = !!values.preview;
+    $("#cancel_on_escape").checked = values.cancel_on_escape !== false;
+    $("#save_history").checked = values.save_history !== false;
+    $("#polish").checked = !!values.polish;
+    $("#polish_prompt").value = values.polish_prompt || "";
     $("#prefer_wasapi").checked = !!values.prefer_wasapi;
     $("#profile").value = values.profile || "normal";
     $("#autostart").checked = !!meta.autostart;
@@ -268,6 +274,85 @@
           (index < parts.length - 1 ? '<span class="plus">+</span>' : "")
       )
       .join("");
+  }
+
+  // ── dictation history ──────────────────────────────────────
+  function renderHistory() {
+    const list = $("#history-list");
+    if (!list) return;
+    const entries = state.history || [];
+    if (!entries.length) {
+      list.innerHTML =
+        '<p class="dictation-empty">هنوز دیکته‌ای ثبت نشده است. اولین بار که متن تایپ شد، اینجا می‌آید.</p>';
+      return;
+    }
+    list.innerHTML = entries
+      .map(
+        (entry) =>
+          '<article class="dictation-item">' +
+          '<div class="dictation-meta">' +
+          '<span class="dictation-when">' +
+          escapeHtml(formatWhen(entry.ts)) +
+          "</span>" +
+          '<span class="dictation-actions">' +
+          '<button type="button" class="link-btn" data-history-copy="' +
+          escapeAttr(entry.id) +
+          '">کپی</button>' +
+          '<button type="button" class="link-btn danger" data-history-delete="' +
+          escapeAttr(entry.id) +
+          '">حذف</button>' +
+          "</span>" +
+          "</div>" +
+          '<p class="dictation-text" dir="auto">' +
+          escapeHtml(entry.text) +
+          "</p>" +
+          "</article>"
+      )
+      .join("");
+  }
+
+  async function loadHistory() {
+    try {
+      const data = await api("/api/history");
+      state.history = data.entries || [];
+    } catch (error) {
+      state.history = [];
+    }
+    renderHistory();
+  }
+
+  async function copyHistoryEntry(id) {
+    const entry = (state.history || []).find((item) => item.id === id);
+    if (!entry) return;
+    try {
+      await navigator.clipboard.writeText(entry.text);
+      toast("متن در کلیپ‌بورد کپی شد.", "success");
+    } catch (error) {
+      toast("کپی نشد: " + error.message, "error");
+    }
+  }
+
+  async function deleteHistoryEntry(id) {
+    try {
+      await api("/api/history/delete", { body: { id: id } });
+      state.history = (state.history || []).filter((item) => item.id !== id);
+      renderHistory();
+    } catch (error) {
+      toast("حذف نشد: " + error.message, "error");
+    }
+  }
+
+  async function clearHistory() {
+    const entries = state.history || [];
+    if (!entries.length) return;
+    try {
+      await api("/api/history/clear", { body: {} });
+      state.history = [];
+      renderHistory();
+      toast("تاریخچه پاک شد.", "success");
+    } catch (error) {
+      toast("پاک نشد: " + error.message, "error");
+    }
   }
 
   function renderHomeStats() {
@@ -688,6 +773,10 @@
       overlay_style: $("#overlay_style").value,
       streaming: $("#streaming").checked,
       preview: $("#preview").checked,
+      cancel_on_escape: $("#cancel_on_escape").checked,
+      save_history: $("#save_history").checked,
+      polish: $("#polish").checked,
+      polish_prompt: $("#polish_prompt").value.trim(),
       capture_source: radioValue("capture_source") || "microphone",
       device: $("#device").value === "" ? null : Number($("#device").value),
       device_key: selectedDeviceKey(),
@@ -1973,6 +2062,17 @@
     });
 
     $("#models-refresh").addEventListener("click", refreshModels);
+    $("#history-refresh").addEventListener("click", loadHistory);
+    $("#history-clear").addEventListener("click", clearHistory);
+    $("#history-list").addEventListener("click", (event) => {
+      const copy = event.target.closest("[data-history-copy]");
+      if (copy) {
+        copyHistoryEntry(copy.getAttribute("data-history-copy"));
+        return;
+      }
+      const remove = event.target.closest("[data-history-delete]");
+      if (remove) deleteHistoryEntry(remove.getAttribute("data-history-delete"));
+    });
     $("#settings-close").addEventListener("click", closeShell);
     $("#open-config-folder").addEventListener("click", () => openFolder("config"));
     $("#studio-drop").addEventListener("click", () => {
@@ -1999,8 +2099,10 @@
         toast("این کلید پشتیبانی نمی‌شود؛ حرف، رقم، F1–F24 یا کلیدهای نام‌دار را بزن.", "warn", 6000);
         return;
       }
-      if (!modifiers.length) {
-        toast("هات‌کی باید حداقل یک Modifier داشته باشد (Ctrl / Alt / Shift / Win).", "warn", 7000);
+      const isFunctionKey = /^f([1-9]|1[0-9]|2[0-4])$/.test(key);
+      if (!modifiers.length && !isFunctionKey) {
+        toast("هات‌کی باید حداقل یک Modifier داشته باشد (Ctrl / Alt / Shift / Win)، مگر کلید F1–F24 باشد.", "warn", 7000);
+        return;
       }
       const value = modifiers.concat([key]).join("+");
       $("#hotkey").value = value;
@@ -2051,6 +2153,9 @@
 
     bindEvents();
     showPage(url.searchParams.get("page") || "home", false);
+    window.addEventListener("focus", () => {
+      if (state.page === "home") loadHistory();
+    });
 
     try {
       const [config, devices] = await Promise.all([
