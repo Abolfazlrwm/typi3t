@@ -11,14 +11,16 @@ requires-python = ">=3.11"
 dependencies = ["jsonschema>=4.20"]
 
 [project.optional-dependencies]
-server = ["websockets>=12"]
+server = ["websockets>=13"]
 asr = ["sherpa-onnx>=2.0", "numpy>=1.26"]
 
 [project.scripts]
 typi3t = "voicecore.cli:main"
 
-[tool.setuptools]
-package-dir = { "" = "core" }
+[tool.setuptools.package-dir]
+voicecore = "core/voicecore"
+# Ship the canonical contract without maintaining a second copy in core/.
+"voicecore.protocol.v1" = "protocol/v1"
 
-[tool.setuptools.packages.find]
-where = ["core"]
+[tool.setuptools.package-data]
+"voicecore.protocol.v1" = ["control.schema.json"]

@@ -14,10 +14,11 @@ _SCHEMA_RELATIVE = Path("protocol") / "v1" / "control.schema.json"
 
 
 def _schema_path() -> Path:
-    """Locate control.schema.json in the source tree or a frozen app."""
+    """Prefer the installed contract, then check the checkout and frozen app."""
     source = Path(__file__).resolve()
     candidates = [
-        source.parents[3] / _SCHEMA_RELATIVE,
+        source.parents[1] / _SCHEMA_RELATIVE,  # wheel: voicecore/protocol/v1/
+        source.parents[3] / _SCHEMA_RELATIVE,  # checkout: protocol/v1/
         source.parents[2] / _SCHEMA_RELATIVE,
     ]
     bundle = getattr(sys, "_MEIPASS", None)
@@ -56,7 +57,5 @@ def validate_schema(message: Any) -> Any:
     if errors:
         first = errors[0]
         location = ".".join(str(part) for part in first.path) or "<root>"
-        raise ProtocolError(
-            "schema validation failed at %s: %s" % (location, first.message)
-        )
+        raise ProtocolError(f"schema validation failed at {location}: {first.message}")
     return message
