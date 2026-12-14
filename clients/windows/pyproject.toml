@@ -17,6 +17,7 @@ dependencies = [
 
 [project.optional-dependencies]
 ui = ["pystray>=0.19", "pillow>=10"]
+tts = ["onnxruntime>=1.20"]
 
 [project.scripts]
 typi3t-client = "typi3t_client.cli:main"

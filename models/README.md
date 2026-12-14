@@ -24,3 +24,20 @@
 اگر هنگام بیلد موجود باشد، خودکار داخل نصب‌کننده می‌رود.
 
 مدیریت مدل‌ها در `core/voicecore/models/` پیاده‌سازی می‌شود.
+
+## مدل‌های TTS (Piper / tiny-ava)
+
+مدل‌های گفتار در پوشهٔ دیگری می‌نشینند: پیش‌فرض `%APPDATA%\typi3t\tts`
+(قابل تغییر با `TYPI3T_TTS_DIR`). ساختار:
+
+| مسیر | محتوا | حجم |
+| --- | --- | --- |
+| `piper\piper.exe` + `espeak-ng-data` | باینری رسمی Piper (MIT) | ~۲۲MB |
+| `piper\voices\fa_IR-*.onnx` | صدای فارسی Piper + `.onnx.json` | ~۶۳MB برای هر صدا |
+| `tiny-ava\tiny-ava-v2.onnx` + json | مدل صدا | ~۳۶MB |
+| `tiny-ava\g2p\g2p_encoder.onnx` + **`g2p_decoder.onnx`** | G2P فارسی | ~۸٫۴MB |
+| `tiny-ava\lexicon_en.tsv` | واژه‌نامهٔ انگلیسی | ~۳٫۴MB |
+
+نیازی به دانلود دستی نیست: در صفحهٔ ترجمه، موتور را انتخاب کن و «نصب مدل/صدا» را بزن.
+برای tiny-ava باید `onnxruntime` نصب باشد (`pip install onnxruntime`؛ در بیلد
+ویندوز همراه است).

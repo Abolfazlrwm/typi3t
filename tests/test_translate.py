@@ -178,6 +178,15 @@ class SettingsTests(unittest.TestCase):
         self.assertEqual(settings_from_payload({"timeout": 1}).timeout, 5.0)
         self.assertEqual(settings_from_payload({"timeout": 900}).timeout, 120.0)
 
+    def test_tts_engine_and_speed_are_validated(self):
+        settings = settings_from_payload({"tts_engine": "ava", "tts_speed": 9})
+        self.assertEqual(settings.tts_engine, "ava")
+        self.assertEqual(settings.tts_speed, 2.0)
+        settings = settings_from_payload({"tts_speed": 0.1})
+        self.assertEqual(settings.tts_speed, 0.5)
+        with self.assertRaises(TranslateError):
+            settings_from_payload({"tts_engine": "magic"})
+
     def test_same_language_is_a_no_op(self):
         settings = TranslateSettings(
             provider="custom",
@@ -509,15 +518,26 @@ class TranslateWebTests(unittest.TestCase):
         self.assertEqual(voices["voices"], ["Voice A"])
 
     def test_tts_returns_audio_with_ranges(self):
-        def fake_tts(text, target, voice="", timeout=180.0):
+        calls = []
+
+        def fake_tts(text, target, engine="sapi", voice="", speed=1.0, timeout=180.0):
+            calls.append({"text": text, "engine": engine, "voice": voice, "speed": speed})
             return write_silence(Path(target))
 
         with mock.patch(
-            "typi3t_client.webui.server.tts_to_wav", side_effect=fake_tts
+            "typi3t_client.webui.server.tts_engines.synthesize",
+            side_effect=fake_tts,
         ):
-            data = self.json_post("/api/translate/tts", {"text": "سلام"})
+            data = self.json_post(
+                "/api/translate/tts",
+                {"text": "سلام", "engine": "ava", "voice": "parisa", "speed": 1.25},
+            )
         self.assertTrue(data["ok"])
         self.assertGreater(data["duration"], 0)
+        self.assertEqual(data["engine"], "ava")
+        self.assertEqual(calls[-1]["engine"], "ava")
+        self.assertEqual(calls[-1]["voice"], "parisa")
+        self.assertAlmostEqual(calls[-1]["speed"], 1.25)
 
         request = urllib.request.Request(
             self.base
@@ -528,6 +548,37 @@ class TranslateWebTests(unittest.TestCase):
         response = self.opener.open(request, timeout=10)
         self.assertEqual(response.status, 206)
         self.assertEqual(len(response.read()), 50)
+
+    def test_voices_lists_engines_and_install_is_guarded(self):
+        with mock.patch(
+            "typi3t_client.webui.server.list_voices",
+            return_value=["Voice A"],
+        ), mock.patch(
+            "typi3t_client.webui.server.tts_engines.engine_status",
+            return_value=[
+                {
+                    "code": "sapi",
+                    "label": "SAPI",
+                    "available": True,
+                    "voices": [{"code": "Voice A", "label": "Voice A"}],
+                    "catalog": [],
+                    "missing": [],
+                }
+            ],
+        ):
+            data = self.json_post("/api/translate/voices", {})
+        self.assertEqual(data["voices"], ["Voice A"])
+        self.assertEqual(data["engines"][0]["code"], "sapi")
+
+        with mock.patch(
+            "typi3t_client.webui.server.tts_engines.install_engine",
+            side_effect=tr.TranslateError("no"),
+        ):
+            with self.assertRaises(urllib.error.HTTPError) as caught:
+                self.post(
+                    "/api/translate/tts/install", {"engine": "piper"}
+                )
+        self.assertEqual(caught.exception.code, 400)
 
     def test_audio_rejects_traversal_ids(self):
         with self.assertRaises(urllib.error.HTTPError) as caught:

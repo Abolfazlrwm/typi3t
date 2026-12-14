@@ -47,6 +47,7 @@
       settings: null,
       languages: [],
       providers: [],
+      engines: [],
       loaded: false,
       busy: false,
       voicesLoaded: false,
@@ -1438,14 +1439,20 @@
       ? "کلید ذخیره شده است."
       : "کلید ذخیره نشده است.";
     $("#translate-key-state").classList.toggle("ok", !!settings.has_key);
-    const voice = $("#translate-voice");
-    if (settings.voice && !$$("#translate-voice option").some((node) => node.value === settings.voice)) {
-      const option = document.createElement("option");
-      option.value = settings.voice;
-      option.textContent = settings.voice;
-      voice.appendChild(option);
+    const speed = $("#translate-tts-speed");
+    if (speed) speed.value = settings.tts_speed || 1;
+    if (state.translate.engines.length) {
+      renderTtsEngines();
+    } else {
+      const voice = $("#translate-voice");
+      if (settings.voice && !$$("#translate-voice option").some((node) => node.value === settings.voice)) {
+        const option = document.createElement("option");
+        option.value = settings.voice;
+        option.textContent = settings.voice;
+        voice.appendChild(option);
+      }
+      voice.value = settings.voice || "";
     }
-    voice.value = settings.voice || "";
     renderTranslateHeader();
   }
 
@@ -1481,10 +1488,80 @@
       state.translate.loaded = true;
       renderTranslateLanguages();
       fillTranslateForm();
+      loadTranslateVoices();
       applyStudioTranslateText();
     } catch (error) {
       setStatus("#translate-status", "تنظیمات ترجمه خوانده نشد: " + error.message, "bad");
     }
+  }
+
+  function ttsEngines() {
+    return state.translate.engines || [];
+  }
+
+  function activeTtsEngine() {
+    const code = $("#translate-tts-engine").value || "sapi";
+    return ttsEngines().find((item) => item.code === code) || null;
+  }
+
+  function ttsVoiceOptions(engine) {
+    const seen = new Map();
+    (engine.catalog || []).forEach((item) => seen.set(item.code, item));
+    (engine.voices || []).forEach((item) => seen.set(item.code, item));
+    return Array.from(seen.values());
+  }
+
+  function renderTtsVoices(preferred) {
+    const engine = activeTtsEngine();
+    const select = $("#translate-voice");
+    const options = engine ? ttsVoiceOptions(engine) : [];
+    const current = preferred !== undefined ? preferred : select.value;
+    select.innerHTML =
+      '<option value="">پیش‌فرض موتور</option>' +
+      options
+        .map(
+          (item) =>
+            '<option value="' +
+            escapeAttr(item.code) +
+            '">' +
+            escapeHtml(item.label || item.code) +
+            "</option>"
+        )
+        .join("");
+    select.value = options.some((item) => item.code === current) ? current : "";
+    const install = $("#translate-tts-install");
+    const canInstall = engine && (engine.code === "piper" || engine.code === "ava");
+    install.hidden = !canInstall || !!(engine && engine.available);
+    if (engine) {
+      install.textContent = engine.code === "piper" ? "نصب Piper" : "نصب tiny-ava";
+      const missing = (engine.missing || []).join("، ");
+      $("#translate-tts-hint").textContent =
+        (engine.hint || "") + (engine.available || !missing ? "" : " · ناقص: " + missing);
+    } else {
+      $("#translate-tts-hint").textContent = "";
+    }
+  }
+
+  function renderTtsEngines() {
+    const settings = translateSettings();
+    const select = $("#translate-tts-engine");
+    const engines = ttsEngines();
+    select.innerHTML = engines
+      .map(
+        (item) =>
+          '<option value="' +
+          escapeAttr(item.code) +
+          '">' +
+          escapeHtml(item.label) +
+          (item.available ? "" : " (نصب نشده)") +
+          "</option>"
+      )
+      .join("");
+    const wanted = settings.tts_engine || "sapi";
+    select.value = engines.some((item) => item.code === wanted)
+      ? wanted
+      : (engines[0] && engines[0].code) || "sapi";
+    renderTtsVoices(settings.voice || "");
   }
 
   async function loadTranslateVoices() {
@@ -1492,19 +1569,57 @@
     state.translate.voicesLoaded = true;
     try {
       const data = await api("/api/translate/voices", { body: {} });
-      const select = $("#translate-voice");
-      const current = select.value;
-      const names = data.voices || [];
-      select.innerHTML = '<option value="">صدای پیش‌فرض ویندوز</option>';
-      names.forEach((name) => {
-        const option = document.createElement("option");
-        option.value = name;
-        option.textContent = name;
-        select.appendChild(option);
-      });
-      select.value = names.indexOf(current) >= 0 ? current : "";
+      state.translate.engines = data.engines || [];
+      if (!state.translate.engines.length && data.voices) {
+        state.translate.engines = [
+          {
+            code: "sapi",
+            label: "صدای ویندوز (SAPI)",
+            available: true,
+            missing: [],
+            hint: "",
+            catalog: [],
+            voices: data.voices.map((name) => ({ code: name, label: name })),
+          },
+        ];
+      }
+      renderTtsEngines();
     } catch (error) {
       state.translate.voicesLoaded = false;
+      setStatus("#translate-settings-status", "فهرست صداها خوانده نشد: " + error.message, "bad");
+    }
+  }
+
+  async function installTtsModel() {
+    const engine = activeTtsEngine();
+    if (!engine || (engine.code !== "piper" && engine.code !== "ava")) return;
+    let voice = $("#translate-voice").value;
+    if (engine.code === "piper" && !voice) {
+      voice = (engine.catalog && engine.catalog[0] && engine.catalog[0].code) || "fa_IR-gyro-medium";
+    }
+    setBusy(true);
+    setStatus(
+      "#translate-settings-status",
+      "در حال دانلود مدل… بسته به سرعت اتصال چند دقیقه طول می‌کشد.",
+      ""
+    );
+    try {
+      const data = await api("/api/translate/tts/install", {
+        body: { engine: engine.code, voice: voice },
+      });
+      if (data.engines) state.translate.engines = data.engines;
+      renderTtsEngines();
+      if (voice) {
+        state.translate.voicesLoaded = true;
+        $("#translate-voice").value = voice;
+      }
+      setStatus("#translate-settings-status", "نصب کامل شد.", "ok");
+      toast("مدل صدا نصب شد.", "success");
+    } catch (error) {
+      setStatus("#translate-settings-status", "نصب نشد: " + error.message, "bad");
+      toast("نصب مدل ناموفق: " + error.message, "error", 9000);
+    } finally {
+      setBusy(false);
     }
   }
 
@@ -1518,6 +1633,8 @@
       source: $("#translate-source").value,
       target: $("#translate-target").value,
       voice: voice,
+      tts_engine: $("#translate-tts-engine").value || "sapi",
+      tts_speed: Number($("#translate-tts-speed").value || 1),
     };
     const key = $("#translate-key").value.trim();
     if (key) payload.api_key = key;
@@ -1658,10 +1775,15 @@
       return;
     }
     setBusy(true);
-    setStatus("#translate-status", "در حال ساخت صدا با SAPI…", "");
+    setStatus("#translate-status", "در حال ساخت صدا…", "");
     try {
       const data = await api("/api/translate/tts", {
-        body: { text: text, voice: $("#translate-voice").value },
+        body: {
+          text: text,
+          engine: $("#translate-tts-engine").value || "sapi",
+          voice: $("#translate-voice").value,
+          speed: Number($("#translate-tts-speed").value || 1),
+        },
       });
       audio.src = "/api/translate/audio?id=" + encodeURIComponent(data.id);
       await audio.play().catch(() => {});
@@ -1728,6 +1850,8 @@
     $("#translate-save-settings").addEventListener("click", saveTranslateSettings);
     $("#translate-clear-key").addEventListener("click", clearTranslateKey);
     $("#translate-test").addEventListener("click", testTranslate);
+    $("#translate-tts-install").addEventListener("click", installTtsModel);
+    $("#translate-tts-engine").addEventListener("change", () => renderTtsVoices(""));
     $("#translate-button").addEventListener("click", translateNow);
     $("#translate-tts").addEventListener("click", speakTranslation);
     $("#translate-swap").addEventListener("click", swapTranslate);

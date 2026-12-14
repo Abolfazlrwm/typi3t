@@ -57,6 +57,25 @@ typi3t خودش هنوز فایل `LICENSE` ندارد. تصمیم مجوز پر
 - متن کامل مجوز: `clients/windows/typi3t_client/webui/assets/fonts/OFL.txt`
 - OFL اجازهٔ باندل و توزیع همراه نرم‌افزار را می‌دهد؛ نام فونت نباید تغییر کند.
 
+## TTS (اختیاری — مدل‌ها دانلودی)
+
+| جزء | نقش | مجوز |
+| --- | --- | --- |
+| **Piper** (`piper.exe` + espeak-ng) | موتور TTS عصبی، جدا از برنامه | MIT |
+| **onnxruntime** | اجرای مدل‌های ONNX (tiny-ava) | MIT |
+| **tiny-ava v2** (`tiny-ava-v2.onnx` + G2P + lexicon) | صداهای فارسی/انگلیسی | **CC BY 4.0** |
+| **persian-g2p-tiny** | G2P فارسی (BYT5 ONNX) | MIT |
+
+- Piper: <https://github.com/rhasspy/piper> و صداها از
+  <https://huggingface.co/rhasspy/piper-voices> (مدل‌ها مجوز خودشان را دارند؛
+  بیشتر `MIT` و بعضی `CC BY 4.0`). باینری به‌صورت **فرایند جدا** اجرا می‌شود و
+  کد GPL وارد پروژه نمی‌شود.
+- tiny-ava: <https://github.com/mallahyari/tiny-ava> — استفاده از مدل با
+  انتساب «Powered by tiny-ava (Mehdi Allahyari / OncillaAI)».
+- G2P: <https://huggingface.co/mehdi-hf/persian-g2p-tiny> (MIT).
+- مدل‌ها و باینری Piper هنگام بیلد **باندل نمی‌شوند**؛ فقط با دکمهٔ «نصب» در
+  صفحهٔ ترجمه (یا `TYPI3T_TTS_DIR`) دانلود می‌شوند و در گیت نیستند.
+
 ## سیاست
 
 - هیچ جزء GPL به‌طور پیش‌فرض داخل نصب‌کننده نیست.

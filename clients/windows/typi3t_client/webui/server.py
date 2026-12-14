@@ -62,6 +62,7 @@ from .translate import (
     translate_text,
     tts_to_wav,
 )
+from . import tts as tts_engines
 
 ASSETS = Path(__file__).resolve().parent / "assets"
 CODE_ROOT = Path(__file__).resolve().parents[4]
@@ -477,6 +478,8 @@ class WebShell:
             return self._send_json(http, 400, {"ok": False, "error": str(exc)})
         except TranslateError as exc:
             return self._send_json(http, 400, {"ok": False, "error": str(exc)})
+        except tts_engines.TTSError as exc:
+            return self._send_json(http, 400, {"ok": False, "error": str(exc)})
         except ConfigError as exc:
             return self._send_json(http, 400, {"ok": False, "error": str(exc)})
         except CaptureError as exc:
@@ -789,10 +792,20 @@ class WebShell:
             return self._send_json(http, 200, self._translate_test(payload))
         if path == "/api/translate/voices":
             return self._send_json(
-                http, 200, {"ok": True, "voices": list_voices()}
+                http,
+                200,
+                {
+                    "ok": True,
+                    "voices": list_voices(),
+                    "engines": tts_engines.engine_status(),
+                },
             )
         if path == "/api/translate/tts":
             return self._send_json(http, 200, self._translate_tts(payload))
+        if path == "/api/translate/tts/install":
+            return self._send_json(
+                http, 200, self._translate_tts_install(payload)
+            )
         if path == "/api/close":
             self.request_close(payload.get("page"))
             return self._send_json(http, 200, {"ok": True})
@@ -914,19 +927,43 @@ class WebShell:
         text = str(payload.get("text") or "").strip()
         if not text:
             raise TranslateError("متنی برای خواندن نیست.")
-        voice = str(
-            payload.get("voice") or self.translate.settings.voice or ""
-        ).strip()
+        current = self.translate.settings
+        engine = str(payload.get("engine") or current.tts_engine or "sapi")
+        default_voice = current.voice if engine == current.tts_engine else ""
+        voice = str(payload.get("voice", default_voice) or "").strip()
+        try:
+            speed = float(
+                payload.get("speed", current.tts_speed) or current.tts_speed
+            )
+        except (TypeError, ValueError) as exc:
+            raise TranslateError("سرعت خواندن باید عدد باشد.") from exc
         self.tts_dir.mkdir(parents=True, exist_ok=True)
         identifier = secrets.token_hex(6)
         path = self.tts_dir / (identifier + ".wav")
-        tts_to_wav(text, path, voice)
+        tts_engines.synthesize(
+            text,
+            path,
+            engine=engine,
+            voice=voice,
+            speed=speed,
+        )
         prune_tts(self.tts_dir)
         return {
             "ok": True,
             "id": identifier + ".wav",
             "duration": round(probe_duration(path), 2),
+            "engine": engine,
             "voice": voice,
+        }
+
+    def _translate_tts_install(self, payload: dict) -> dict:
+        engine = str(payload.get("engine") or "").strip()
+        voice = str(payload.get("voice") or "").strip()
+        result = tts_engines.install_engine(engine, voice)
+        return {
+            "ok": True,
+            "engines": tts_engines.engine_status(),
+            **result,
         }
 
     # -- payloads --------------------------------------------------------

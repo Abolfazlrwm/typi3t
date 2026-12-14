@@ -238,16 +238,30 @@
             <input type="password" id="translate-key" dir="ltr" autocomplete="new-password" spellcheck="false" placeholder="کلید جدید… (خالی = بدون تغییر)">
           </label>
           <label class="field">
-            <span class="field-label">صدای خواندن (SAPI)</span>
-            <select id="translate-voice"><option value="">صدای پیش‌فرض ویندوز</option></select>
+            <span class="field-label">موتور خواندن (TTS)</span>
+            <select id="translate-tts-engine">
+              <option value="sapi">صدای ویندوز (SAPI)</option>
+            </select>
+          </label>
+        </div>
+        <div class="field-row">
+          <label class="field">
+            <span class="field-label">صدا</span>
+            <select id="translate-voice"><option value="">پیش‌فرض موتور</option></select>
+          </label>
+          <label class="field">
+            <span class="field-label">سرعت خواندن</span>
+            <input type="range" id="translate-tts-speed" min="0.6" max="1.6" step="0.05" value="1">
           </label>
         </div>
         <div class="provider-actions">
           <button type="button" class="btn primary small" id="translate-save-settings">ذخیرهٔ تنظیمات</button>
           <button type="button" class="btn ghost small" id="translate-test">تست اتصال</button>
+          <button type="button" class="btn ghost small" id="translate-tts-install">نصب مدل/صدا</button>
           <button type="button" class="btn ghost small" id="translate-clear-key">حذف کلید</button>
           <span class="muted" id="translate-key-state"></span>
         </div>
+        <div class="hint" id="translate-tts-hint"></div>
         <div class="hint" id="translate-provider-hint"></div>
         <div class="status-line" id="translate-settings-status"></div>
       </div>
@@ -268,7 +282,7 @@
             <div class="tr-head">
               <select id="translate-target" class="tr-lang" aria-label="زبان مقصد"></select>
               <div class="tr-actions">
-                <button type="button" class="tr-icon" id="translate-tts" title="خواندن ترجمه با صدای ویندوز" aria-label="خواندن">
+                <button type="button" class="tr-icon" id="translate-tts" title="خواندن ترجمه با موتور انتخاب‌شده" aria-label="خواندن">
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 10v4"/><path d="M8 8v8"/><path d="M12 5v14"/><path d="M16 9v6"/><path d="M20 10v4"/></svg>
                 </button>
                 <button type="button" class="tr-icon" id="translate-copy" title="کپی ترجمه" aria-label="کپی">

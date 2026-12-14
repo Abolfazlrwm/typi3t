@@ -19,6 +19,11 @@ try:
 except Exception:  # noqa: BLE001 - system audio is optional on build machines
     soundcard_datas, soundcard_binaries, soundcard_hidden = [], [], []
 
+try:
+    ort_datas, ort_binaries, ort_hidden = collect_all("onnxruntime")
+except Exception:  # noqa: BLE001 - tiny-ava TTS is optional
+    ort_datas, ort_binaries, ort_hidden = [], [], []
+
 core_analysis = Analysis(
     [str(HERE / "entry_core.py")],
     pathex=[str(CORE)],
@@ -34,10 +39,17 @@ core_analysis = Analysis(
 client_analysis = Analysis(
     [str(HERE / "entry_client.py")],
     pathex=[str(CLIENT)],
-    binaries=soundcard_binaries,
+    binaries=soundcard_binaries + ort_binaries,
     datas=soundcard_datas
+    + ort_datas
     + [(str(WEB_ASSETS), "typi3t_client/webui/assets")],
-    hiddenimports=["pystray._win32", "soundcard"] + soundcard_hidden,
+    hiddenimports=[
+        "pystray._win32",
+        "soundcard",
+        "typi3t_client.webui.ava_tts",
+    ]
+    + soundcard_hidden
+    + ort_hidden,
     hookspath=[],
     runtime_hooks=[],
     excludes=["tkinter.test", "test"],

@@ -30,6 +30,7 @@ MAX_TEXT_CHARS = 50_000
 MAX_CHUNK_CHARS = 3_500
 TTS_MAX_CHARS = 20_000
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+TTS_ENGINES = ("sapi", "piper", "ava")
 
 LANGUAGES: dict[str, str] = {
     "auto": "تشخیص خودکار",
@@ -91,6 +92,8 @@ class TranslateSettings:
     source: str = "auto"
     target: str = "fa"
     voice: str = ""
+    tts_engine: str = "sapi"
+    tts_speed: float = 1.0
     timeout: float = 60.0
 
     def to_dict(self) -> dict:
@@ -151,6 +154,14 @@ def settings_from_payload(
     voice = str(payload.get("voice", current.voice) or "").strip()
     if len(voice) > 120:
         raise TranslateError("نام صدا بیش از حد بلند است.")
+    tts_engine = str(payload.get("tts_engine", current.tts_engine) or "sapi")
+    if tts_engine not in TTS_ENGINES:
+        raise TranslateError("موتور TTS نامعتبر است: %s" % tts_engine)
+    try:
+        tts_speed = float(payload.get("tts_speed", current.tts_speed) or 1.0)
+    except (TypeError, ValueError) as exc:
+        raise TranslateError("سرعت خواندن باید عدد باشد.") from exc
+    tts_speed = min(2.0, max(0.5, tts_speed))
     try:
         timeout = float(payload.get("timeout", current.timeout) or 60)
     except (TypeError, ValueError) as exc:
@@ -163,6 +174,8 @@ def settings_from_payload(
         source=source,
         target=target,
         voice=voice,
+        tts_engine=tts_engine,
+        tts_speed=tts_speed,
         timeout=timeout,
     )
 
@@ -615,7 +628,7 @@ def tts_to_wav(
             detail = (result.stderr or result.stdout or "").strip().splitlines()
             raise TranslateError(
                 "خواندن با SAPI ناموفق بود: %s"
-                % (" | ".join(detail[-2:]) or "صدای ویندوز در دسترس نیست")
+                % (" | ".join(detail[-2:]) or "خروجی صوتی ساخته نشد")
             )
     except subprocess.TimeoutExpired as exc:
         raise TranslateError("خواندن متن بیش از حد طول کشید.") from exc

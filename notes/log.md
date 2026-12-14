@@ -864,10 +864,54 @@ MVP فاز ۱ با یک کلاینت بومی پایتون پیاده شد تا 
       ماوس، تاریخچهٔ دیکته، snippet، AI polish اختیاری، tinylid.
 - [ ] جست‌وجو در تاریخچهٔ Studio و خروجی دسته‌ای.
 
+---
 
+## ۲۰۲۶-۱۲-۱۴ - TTS چندموتوره (Piper + tiny-ava)
 
+### تصمیم‌ها
 
+- چهارچوب موتورها در `webui/tts.py`: `sapi` (موجود)، `piper` و `ava` با یک تابع
+  مشترک `synthesize(text, target, engine, voice, speed)` و `engine_status()` برای
+  صفحه/تنظیمات.
+- مدل‌ها در `%APPDATA%\typi3t\tts` (override: `TYPI3T_TTS_DIR`). هیچ وزنی در گیت یا
+  نصب‌کننده نیست؛ فقط با دکمهٔ «نصب» دانلود می‌شود (`install_engine` +
+  `/api/translate/tts/install`).
+- **Piper** با باینری رسمی MIT (`piper_windows_amd64.zip`) در subprocess، نه پکیج
+  PyPI (GPL). صدای پیش‌فرض `fa_IR-gyro-medium`.
+  - کشف شد `fa_IR-amir-medium` در `phoneme_id_map` دایفتانگ چندنویسه‌ای دارد
+    (`aɪ`, `aʊ`, `eɪ`, ...) و باینری MIT نمی‌تواند ایندکس کند؛ پس صداهایی با کلید
+    چندنویسه‌ای از فهرست پنهان می‌شوند (`piper_voices` فیلتر می‌کند،
+    `PIPER_SAFE_VOICES` در کاتالوگ). صدای amir در تست واقعی «خطای ایندکس» داد.
+- **tiny-ava** در `webui/ava_tts.py` پورت Python از `demo/worker.js`: نرمال‌سازی
+  فارسی/عربی، split جمله (سقف ۹۵ نویسه، شکستن روی ویرگول)، BYT5 G2P greedy با
+  کش session، تبدیل repr1 به IPA + stress، lexicon انگلیسی با fallback قاعده‌ای و
+  خواندن حروف، اجرای `tiny-ava-v2.onnx` (24kHz) و نمونه‌سازی تا peak 0.99 با
+  ۰٫۱۰ ثانیه سکوت بین جمله‌ها.
+- تنظیمات ترجمه `tts_engine`/`tts_speed` گرفت (`voice` قبلی حفظ شد و برای SAPI
+  همان نام صداست). سرعت ۰٫۵ تا ۲٫۰ محدود می‌شود؛ برای Piper به `length_scale`
+  معکوس و برای ava به ورودی `speed` مدل می‌رود.
+- `onnxruntime` به extra `tts` و به PyInstaller (`collect_all` + hidden import)
+  اضافه شد تا tiny-ava در exe هم کار کند.
 
+### تأیید
+
+- **۳۸۹ تست پاس** (۳ skip)؛ ۱۴ تست جدید در `tests/test_tts.py` (نرمال‌سازی، split،
+  stress/ezafe، فیلتر صدای ناسازگار، دستور Piper و `length_scale`، دلیگیت SAPI،
+  گزارش فایل‌های گم‌شده).
+- تست واقعی روی مدل‌های دانلودشده: tiny-ava («سلام، این یک آزمون صدا است.») →
+  WAV 24kHz، ۲٫۴۲ ثانیه در ۲٫۶ ثانیه؛ Piper با `fa_IR-gyro-medium` → WAV 22.05kHz،
+  ۱٫۸۶ ثانیه.
+- تست انتها-به-انتها روی `WebShell` واقعی: `/api/translate/voices` هر سه موتور را
+  برمی‌گرداند و `/api/translate/tts` برای ava و piper فایل RIFF می‌سازد. SAPI
+  ویندوز صدای فارسی ندارد؛ حالا به‌جای خطای مبهم، پیام «از Piper یا tiny-ava
+  استفاده کن» برمی‌گرداند.
+- `node --check` روی `app.js` بدون خطا.
+
+### باقی‌مانده
+
+- [ ] تست دستی صفحهٔ ترجمه با هر سه موتور توسط کاربر (پخش در Edge/WebView2).
+- [ ] دانلود بقیه صداهای Piper از UI و نشانگر پیشرفت دانلود (فعلاً فقط busy).
+- [ ] tinylid و فیچرهای دیکته (هات‌کی تک‌کلید، Esc، تاریخچه، snippet، AI polish).
 
 
 
