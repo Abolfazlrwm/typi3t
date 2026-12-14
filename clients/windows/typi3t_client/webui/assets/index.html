@@ -37,7 +37,6 @@
       <button class="nav-item" data-page="translate">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3c2.6 2.7 4 5.7 4 9s-1.4 6.3-4 9c-2.6-2.7-4-5.7-4-9s1.4-6.3 4-9Z"/></svg>
         <span>ترجمه</span>
-        <em class="tag">به‌زودی</em>
       </button>
       <button class="nav-item" data-page="models">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3 8 4.5v9L12 21l-8-4.5v-9L12 3Z"/><path d="m4 7.5 8 4.5 8-4.5"/><path d="M12 12v9"/></svg>
@@ -114,8 +113,8 @@
           </div>
           <div>
             <h3>ترجمه</h3>
-            <p>متن یا صدا را بده، ترجمهٔ متنی و شنیداری بگیر. provider قابل انتخاب: آنلاین سازگار با OpenAI/Ollama یا آفلاین.</p>
-            <button class="link-btn" data-page="translate">پیش‌نمایش بخش ←</button>
+            <p>متن یا خروجی استودیو را بده، با provider خودت (OpenAI-compatible یا Ollama) ترجمه بگیر و با صدای ویندوز بشنو.</p>
+            <button class="link-btn" data-page="translate">برو به ترجمه ←</button>
           </div>
         </article>
       </div>
@@ -190,6 +189,7 @@
           <span class="muted" id="studio-count"></span>
           <div class="toolbar-spacer"></div>
           <button type="button" class="btn ghost small" id="studio-again">رونویسی دوباره</button>
+          <button type="button" class="btn ghost small" id="studio-translate">ترجمه</button>
           <button type="button" class="btn ghost small" id="studio-copy">کپی متن</button>
           <button type="button" class="btn ghost small" id="studio-toggle-plain">متن یکجا</button>
           <select id="studio-format" class="compact" aria-label="قالب ذخیره">
@@ -210,29 +210,85 @@
 
     <!-- ── Translate ────────────────────────────────────────── -->
     <section class="page" id="page-translate">
-      <div class="card coming">
-        <div class="coming-badge">فاز بعدی</div>
-        <h2>ترجمهٔ متنی و شنیداری</h2>
-        <p>طرح اولیه بر پایهٔ همان دیکته و یک provider قابل انتخاب. پیش‌فرض آفلاین است؛ ارسال به سرویس آنلاین با نشانگر واضح انجام می‌شود.</p>
+      <div class="card translate-toolbar">
+        <span class="status-dot" id="translate-dot"></span>
+        <span class="translate-provider-label" id="translate-provider-label">در حال خواندن تنظیمات…</span>
+        <div class="toolbar-spacer"></div>
+        <button type="button" class="btn ghost small" id="translate-settings-toggle">تنظیمات provider</button>
+      </div>
+
+      <div class="card translate-provider" id="translate-provider-panel" hidden>
+        <div class="field-row">
+          <label class="field">
+            <span class="field-label">provider</span>
+            <select id="translate-provider-select"></select>
+          </label>
+          <label class="field">
+            <span class="field-label">مدل</span>
+            <input type="text" id="translate-model" dir="ltr" autocomplete="off" spellcheck="false">
+          </label>
+        </div>
+        <label class="field">
+          <span class="field-label">آدرس پایه (base URL)</span>
+          <input type="text" id="translate-base-url" dir="ltr" autocomplete="off" spellcheck="false" placeholder="https://api.openai.com/v1">
+        </label>
+        <div class="field-row">
+          <label class="field">
+            <span class="field-label">کلید API (در Windows Credential Manager)</span>
+            <input type="password" id="translate-key" dir="ltr" autocomplete="new-password" spellcheck="false" placeholder="کلید جدید… (خالی = بدون تغییر)">
+          </label>
+          <label class="field">
+            <span class="field-label">صدای خواندن (SAPI)</span>
+            <select id="translate-voice"><option value="">صدای پیش‌فرض ویندوز</option></select>
+          </label>
+        </div>
+        <div class="provider-actions">
+          <button type="button" class="btn primary small" id="translate-save-settings">ذخیرهٔ تنظیمات</button>
+          <button type="button" class="btn ghost small" id="translate-test">تست اتصال</button>
+          <button type="button" class="btn ghost small" id="translate-clear-key">حذف کلید</button>
+          <span class="muted" id="translate-key-state"></span>
+        </div>
+        <div class="hint" id="translate-provider-hint"></div>
+        <div class="status-line" id="translate-settings-status"></div>
+      </div>
+
+      <div class="card translate-work">
         <div class="translate-demo">
           <div class="tr-pane">
-            <div class="tr-head"><span>فارسی</span><em>تشخیص خودکار</em></div>
-            <div class="tr-body muted">سلام، این یک نمونهٔ ترجمه است…</div>
+            <div class="tr-head">
+              <select id="translate-source" class="tr-lang" aria-label="زبان مبدأ"></select>
+              <em id="translate-source-note">متن مبدأ</em>
+            </div>
+            <textarea id="translate-input" dir="auto" spellcheck="false" placeholder="متن را اینجا بنویس یا بچسبان…"></textarea>
           </div>
-          <button class="tr-swap" title="جابه‌جایی زبان‌ها" aria-label="جابه‌جایی">
+          <button type="button" class="tr-swap" id="translate-swap" title="جابه‌جایی زبان‌ها و متن" aria-label="جابه‌جایی">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 7h11"/><path d="m15 4 3 3-3 3"/><path d="M17 17H6"/><path d="m9 20-3-3 3-3"/></svg>
           </button>
           <div class="tr-pane">
-            <div class="tr-head"><span>English</span><em>ترجمه</em></div>
-            <div class="tr-body muted">Hello, this is a translation sample…</div>
+            <div class="tr-head">
+              <select id="translate-target" class="tr-lang" aria-label="زبان مقصد"></select>
+              <div class="tr-actions">
+                <button type="button" class="tr-icon" id="translate-tts" title="خواندن ترجمه با صدای ویندوز" aria-label="خواندن">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 10v4"/><path d="M8 8v8"/><path d="M12 5v14"/><path d="M16 9v6"/><path d="M20 10v4"/></svg>
+                </button>
+                <button type="button" class="tr-icon" id="translate-copy" title="کپی ترجمه" aria-label="کپی">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h8"/></svg>
+                </button>
+              </div>
+            </div>
+            <textarea id="translate-output" dir="auto" readonly spellcheck="false" placeholder="ترجمه اینجا می‌آید…"></textarea>
           </div>
         </div>
-        <div class="chiprow">
-          <span class="chip">متن → متن</span>
-          <span class="chip">صدا → متن → ترجمه</span>
-          <span class="chip">پخش TTS ترجمه</span>
-          <span class="chip">OpenAI-compatible / Ollama</span>
+        <div class="translate-foot">
+          <span class="muted" id="translate-count">۰ نویسه</span>
+          <span class="muted" id="translate-meta"></span>
+          <button type="button" class="btn ghost small" id="translate-clear">پاک کردن</button>
+          <button type="button" class="btn primary" id="translate-button">
+            ترجمه <span class="kbd">Ctrl+Enter</span>
+          </button>
         </div>
+        <div class="status-line" id="translate-status"></div>
+        <audio id="translate-audio" preload="none"></audio>
       </div>
     </section>
 

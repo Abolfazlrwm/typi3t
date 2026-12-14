@@ -43,6 +43,14 @@
       history: [],
       plain: false,
     },
+    translate: {
+      settings: null,
+      languages: [],
+      providers: [],
+      loaded: false,
+      busy: false,
+      voicesLoaded: false,
+    },
   };
 
   let busyCount = 0;
@@ -181,8 +189,13 @@
     window.scrollTo(0, 0);
     if (page === "models" && !state.models) refreshModels();
     if (page === "studio") loadStudioHistory();
+    if (page === "translate") loadTranslate();
     if (page !== "studio") {
       const audio = $("#studio-audio");
+      if (audio) audio.pause();
+    }
+    if (page !== "translate") {
+      const audio = $("#translate-audio");
       if (audio) audio.pause();
     }
   }
@@ -1277,6 +1290,20 @@
       $("#studio-options").hidden = false;
       setStatus("#studio-status", "", "");
     });
+    $("#studio-translate").addEventListener("click", () => {
+      const text = studioText();
+      if (!text) {
+        toast("متنی برای ترجمه نیست.", "warn");
+        return;
+      }
+      try {
+        sessionStorage.setItem("typi3t.translate.text", text);
+      } catch (error) {
+        /* private mode is unlikely inside the app window */
+      }
+      showPage("translate");
+      toast("متن استودیو به صفحهٔ ترجمه رفت.", "success");
+    });
     $("#studio-save").addEventListener("click", saveStudio);
     $("#studio-copy").addEventListener("click", copyStudioText);
     $("#studio-toggle-plain").addEventListener("click", toggleStudioPlain);
@@ -1315,6 +1342,435 @@
       }
       const audio = $("#studio-audio");
       if (audio && !audio.paused) audio.pause();
+    });
+  }
+
+  // ── translate ──────────────────────────────────────────────
+  function translateSettings() {
+    return state.translate.settings || {};
+  }
+
+  function translateParams() {
+    const settings = translateSettings();
+    return {
+      provider: ($("#translate-provider-select").value || settings.provider || "openai"),
+      base_url: ($("#translate-base-url").value || settings.base_url || "").trim(),
+      model: ($("#translate-model").value || settings.model || "").trim(),
+    };
+  }
+
+  function updateTranslateCount() {
+    const text = $("#translate-input").value;
+    const words = text.trim() ? text.trim().split(/\s+/).length : 0;
+    $("#translate-count").textContent =
+      faNumber(text.length) + " نویسه · " + faNumber(words) + " واژه";
+  }
+
+  function renderTranslateHeader() {
+    const settings = translateSettings();
+    const providers = state.translate.providers || [];
+    const preset = providers.find((item) => item.code === settings.provider);
+    const label = preset ? preset.label : "provider تنظیم نشده";
+    const model = settings.model || "—";
+    $("#translate-provider-label").textContent = label + " · " + model;
+    const ready =
+      settings.provider === "openai"
+        ? !!settings.has_key
+        : !!settings.base_url && !!settings.model;
+    const dot = $("#translate-dot");
+    dot.classList.toggle("ok", ready);
+    dot.classList.toggle("bad", !ready);
+    $("#translate-provider-hint").textContent = preset ? preset.hint : "";
+  }
+
+  function renderTranslateLanguages() {
+    const languages = state.translate.languages || [];
+    const source = $("#translate-source");
+    const target = $("#translate-target");
+    const settings = translateSettings();
+    source.innerHTML = languages
+      .map(
+        (item) =>
+          '<option value="' +
+          escapeAttr(item.code) +
+          '">' +
+          escapeHtml(item.label) +
+          (item.code === "auto" ? "" : " (" + escapeHtml(item.code) + ")") +
+          "</option>"
+      )
+      .join("");
+    target.innerHTML = languages
+      .filter((item) => item.code !== "auto")
+      .map(
+        (item) =>
+          '<option value="' +
+          escapeAttr(item.code) +
+          '">' +
+          escapeHtml(item.label) +
+          " (" +
+          escapeHtml(item.code) +
+          ")</option>"
+      )
+      .join("");
+    source.value = settings.source || "auto";
+    target.value = settings.target || "fa";
+  }
+
+  function fillTranslateForm() {
+    const settings = translateSettings();
+    const providers = state.translate.providers || [];
+    const select = $("#translate-provider-select");
+    select.innerHTML = providers
+      .map(
+        (item) =>
+          '<option value="' +
+          escapeAttr(item.code) +
+          '">' +
+          escapeHtml(item.label) +
+          "</option>"
+      )
+      .join("");
+    select.value = settings.provider || "openai";
+    $("#translate-base-url").value = settings.base_url || "";
+    $("#translate-model").value = settings.model || "";
+    $("#translate-key").value = "";
+    $("#translate-key-state").textContent = settings.has_key
+      ? "کلید ذخیره شده است."
+      : "کلید ذخیره نشده است.";
+    $("#translate-key-state").classList.toggle("ok", !!settings.has_key);
+    const voice = $("#translate-voice");
+    if (settings.voice && !$$("#translate-voice option").some((node) => node.value === settings.voice)) {
+      const option = document.createElement("option");
+      option.value = settings.voice;
+      option.textContent = settings.voice;
+      voice.appendChild(option);
+    }
+    voice.value = settings.voice || "";
+    renderTranslateHeader();
+  }
+
+  function applyStudioTranslateText() {
+    let pending = "";
+    try {
+      pending = sessionStorage.getItem("typi3t.translate.text") || "";
+      if (pending) sessionStorage.removeItem("typi3t.translate.text");
+    } catch (error) {
+      pending = "";
+    }
+    if (!pending) return;
+    $("#translate-input").value = pending;
+    $("#translate-output").value = "";
+    updateTranslateCount();
+    setStatus(
+      "#translate-status",
+      "متن استودیو بارگذاری شد؛ زبان مقصد را انتخاب و ترجمه کن.",
+      "ok"
+    );
+  }
+
+  async function loadTranslate(force) {
+    if (state.translate.loaded && !force) {
+      applyStudioTranslateText();
+      return;
+    }
+    try {
+      const data = await api("/api/translate/settings");
+      state.translate.settings = data.settings || {};
+      state.translate.languages = data.languages || [];
+      state.translate.providers = data.providers || [];
+      state.translate.loaded = true;
+      renderTranslateLanguages();
+      fillTranslateForm();
+      applyStudioTranslateText();
+    } catch (error) {
+      setStatus("#translate-status", "تنظیمات ترجمه خوانده نشد: " + error.message, "bad");
+    }
+  }
+
+  async function loadTranslateVoices() {
+    if (state.translate.voicesLoaded) return;
+    state.translate.voicesLoaded = true;
+    try {
+      const data = await api("/api/translate/voices", { body: {} });
+      const select = $("#translate-voice");
+      const current = select.value;
+      const names = data.voices || [];
+      select.innerHTML = '<option value="">صدای پیش‌فرض ویندوز</option>';
+      names.forEach((name) => {
+        const option = document.createElement("option");
+        option.value = name;
+        option.textContent = name;
+        select.appendChild(option);
+      });
+      select.value = names.indexOf(current) >= 0 ? current : "";
+    } catch (error) {
+      state.translate.voicesLoaded = false;
+    }
+  }
+
+  async function saveTranslateSettings() {
+    const params = translateParams();
+    const voice = $("#translate-voice").value;
+    const payload = {
+      provider: params.provider,
+      base_url: params.base_url,
+      model: params.model,
+      source: $("#translate-source").value,
+      target: $("#translate-target").value,
+      voice: voice,
+    };
+    const key = $("#translate-key").value.trim();
+    if (key) payload.api_key = key;
+    setBusy(true);
+    try {
+      const data = await api("/api/translate/settings", { body: payload });
+      state.translate.settings = data.settings || {};
+      fillTranslateForm();
+      setStatus("#translate-settings-status", "تنظیمات ذخیره شد.", "ok");
+      toast("تنظیمات ترجمه ذخیره شد.", "success");
+      renderTranslateLanguages();
+    } catch (error) {
+      setStatus("#translate-settings-status", "ذخیره نشد: " + error.message, "bad");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function clearTranslateKey() {
+    if (!confirm("کلید API از Windows Credential Manager حذف شود؟")) return;
+    const params = translateParams();
+    setBusy(true);
+    try {
+      const data = await api("/api/translate/settings", {
+        body: {
+          provider: params.provider,
+          base_url: params.base_url,
+          model: params.model,
+          source: $("#translate-source").value,
+          target: $("#translate-target").value,
+          voice: $("#translate-voice").value,
+          clear_key: true,
+        },
+      });
+      state.translate.settings = data.settings || {};
+      fillTranslateForm();
+      setStatus("#translate-settings-status", "کلید حذف شد.", "warn");
+    } catch (error) {
+      setStatus("#translate-settings-status", "حذف نشد: " + error.message, "bad");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function testTranslate() {
+    const params = translateParams();
+    const payload = {
+      provider: params.provider,
+      base_url: params.base_url,
+      model: params.model,
+      api_key: $("#translate-key").value.trim(),
+    };
+    setBusy(true);
+    setStatus("#translate-settings-status", "در حال تست اتصال…", "");
+    try {
+      const data = await api("/api/translate/test", { body: payload });
+      setStatus(
+        "#translate-settings-status",
+        "اتصال برقرار است · " + faNumber(data.models) + " مدل روی سرور.",
+        "ok"
+      );
+      toast("اتصال به provider برقرار است.", "success");
+    } catch (error) {
+      setStatus("#translate-settings-status", "تست ناموفق: " + error.message, "bad");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function translateNow() {
+    if (state.translate.busy) return;
+    const text = $("#translate-input").value.trim();
+    if (!text) {
+      toast("متنی برای ترجمه نیست.", "warn");
+      return;
+    }
+    if (text.length > 50000) {
+      toast("متن بیش از ۵۰٬۰۰۰ نویسه است؛ کوتاه‌ترش کن.", "warn");
+      return;
+    }
+    const params = translateParams();
+    const source = $("#translate-source").value;
+    const target = $("#translate-target").value;
+    if (source === target) {
+      $("#translate-output").value = text;
+      $("#translate-meta").textContent = "همان زبان";
+      return;
+    }
+    state.translate.busy = true;
+    setBusy(true);
+    setStatus("#translate-status", "در حال ترجمه…", "");
+    const started = performance.now();
+    try {
+      const data = await api("/api/translate/run", {
+        body: {
+          text: text,
+          source: source,
+          target: target,
+          provider: params.provider,
+          base_url: params.base_url,
+          model: params.model,
+        },
+      });
+      $("#translate-output").value = data.translation || "";
+      const seconds = Math.max(0, Math.round((performance.now() - started) / 100) / 10);
+      $("#translate-meta").textContent =
+        (data.provider || params.provider) +
+        " · " +
+        (data.model || params.model) +
+        " · " +
+        faNumber(data.chunks || 0) +
+        " قطعه · " +
+        faNumber(seconds) +
+        " ثانیه";
+      setStatus("#translate-status", "ترجمه آماده است.", "ok");
+      state.translate.settings.source = source;
+      state.translate.settings.target = target;
+    } catch (error) {
+      $("#translate-output").value = "";
+      setStatus("#translate-status", "ترجمه نشد: " + error.message, "bad");
+      toast("ترجمه ناموفق: " + error.message, "error", 9000);
+    } finally {
+      state.translate.busy = false;
+      setBusy(false);
+    }
+  }
+
+  async function speakTranslation() {
+    const text = $("#translate-output").value.trim();
+    const audio = $("#translate-audio");
+    if (!text) {
+      toast("اول ترجمه کن.", "warn");
+      return;
+    }
+    if (!audio.paused) {
+      audio.pause();
+      setStatus("#translate-status", "پخش متوقف شد.", "");
+      return;
+    }
+    setBusy(true);
+    setStatus("#translate-status", "در حال ساخت صدا با SAPI…", "");
+    try {
+      const data = await api("/api/translate/tts", {
+        body: { text: text, voice: $("#translate-voice").value },
+      });
+      audio.src = "/api/translate/audio?id=" + encodeURIComponent(data.id);
+      await audio.play().catch(() => {});
+      setStatus(
+        "#translate-status",
+        "پخش صدا · " + formatClock(data.duration || 0),
+        "ok"
+      );
+    } catch (error) {
+      setStatus("#translate-status", "صدا ساخته نشد: " + error.message, "bad");
+      toast("TTS ناموفق: " + error.message, "error", 8000);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function swapTranslate() {
+    const source = $("#translate-source");
+    const target = $("#translate-target");
+    if (source.value === "auto") {
+      toast("برای جابه‌جایی، اول زبان مبدأ را انتخاب کن.", "warn");
+      return;
+    }
+    const previousSource = source.value;
+    source.value = target.value;
+    target.value = previousSource;
+    const input = $("#translate-input");
+    const output = $("#translate-output");
+    if (output.value.trim()) {
+      const text = input.value;
+      input.value = output.value;
+      output.value = text;
+      updateTranslateCount();
+    }
+  }
+
+  function bindTranslate() {
+    const toggle = $("#translate-settings-toggle");
+    if (!toggle) return;
+    toggle.addEventListener("click", () => {
+      const panel = $("#translate-provider-panel");
+      panel.hidden = !panel.hidden;
+      if (!panel.hidden) loadTranslateVoices();
+    });
+    $("#translate-provider-select").addEventListener("change", () => {
+      const providers = state.translate.providers || [];
+      const preset = providers.find(
+        (item) => item.code === $("#translate-provider-select").value
+      );
+      if (!preset) return;
+      const base = $("#translate-base-url");
+      const model = $("#translate-model");
+      const knownBase = providers.map((item) => item.base_url).filter(Boolean);
+      const knownModel = providers.map((item) => item.model).filter(Boolean);
+      if (!base.value.trim() || knownBase.indexOf(base.value.trim()) >= 0) {
+        base.value = preset.base_url || "";
+      }
+      if (!model.value.trim() || knownModel.indexOf(model.value.trim()) >= 0) {
+        model.value = preset.model || "";
+      }
+      $("#translate-provider-hint").textContent = preset.hint || "";
+    });
+
+    $("#translate-save-settings").addEventListener("click", saveTranslateSettings);
+    $("#translate-clear-key").addEventListener("click", clearTranslateKey);
+    $("#translate-test").addEventListener("click", testTranslate);
+    $("#translate-button").addEventListener("click", translateNow);
+    $("#translate-tts").addEventListener("click", speakTranslation);
+    $("#translate-swap").addEventListener("click", swapTranslate);
+    $("#translate-clear").addEventListener("click", () => {
+      $("#translate-input").value = "";
+      $("#translate-output").value = "";
+      $("#translate-meta").textContent = "";
+      updateTranslateCount();
+      setStatus("#translate-status", "", "");
+      $("#translate-input").focus();
+    });
+    $("#translate-copy").addEventListener("click", async () => {
+      const text = $("#translate-output").value.trim();
+      if (!text) {
+        toast("ترجمه‌ای برای کپی نیست.", "warn");
+        return;
+      }
+      try {
+        await navigator.clipboard.writeText(text);
+        toast("ترجمه کپی شد.", "success");
+      } catch (error) {
+        $("#translate-output").select();
+        toast("کپی نشد؛ متن انتخاب شد، Ctrl+C بزن.", "warn", 6000);
+      }
+    });
+    $("#translate-input").addEventListener("input", updateTranslateCount);
+    $("#translate-input").addEventListener("keydown", (event) => {
+      if ((event.ctrlKey || event.metaKey) && event.key === "Enter") {
+        event.preventDefault();
+        translateNow();
+      }
+    });
+    $("#translate-audio").addEventListener("ended", () => {
+      setStatus("#translate-status", "پایان پخش.", "");
+    });
+
+    document.addEventListener("keydown", (event) => {
+      if (event.key !== "Escape" || state.page !== "translate") return;
+      const audio = $("#translate-audio");
+      if (audio && !audio.paused) {
+        audio.pause();
+        setStatus("#translate-status", "پخش متوقف شد.", "");
+      }
     });
   }
 
@@ -1430,6 +1886,7 @@
     });
 
     bindStudio();
+    bindTranslate();
 
     window.addEventListener("pagehide", () => {
       try {

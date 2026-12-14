@@ -824,6 +824,46 @@ MVP فاز ۱ با یک کلاینت بومی پایتون پیاده شد تا 
       ماوس، تاریخچهٔ دیکته، snippet، AI polish اختیاری، tinylid.
 - [ ] جست‌وجو در تاریخچهٔ Studio و خروجی دسته‌ای.
 
+---
+
+## ۲۰۲۶-۱۲-۱۴ - ترجمه و TTS
+
+### تصمیم‌ها
+
+- provider-agnostic: هر سرویسی که `POST /v1/chat/completions` دارد (OpenAI یا
+  gateway سازگار، Ollama محلی، یا سرویس سفارشی). `ollama` بدون کلید کار می‌کند و
+  برای متن حساس انتخاب پیشنهادی است.
+- متن‌های بلند روی پاراگراف و بعد جمله شکسته می‌شوند (`chunk_text`، سقف ۳۵۰۰
+  نویسه در هر درخواست، کل ورودی ۵۰٬۰۰۰ نویسه) و پاسخ‌ها با یک خط خالی به هم
+  می‌چسبند.
+- کلید API در Windows Credential Manager (`typi3t/translate-api-key`)، نه در
+  JSON؛ `translate.json` فقط provider/base_url/model/زبان/صدا/تایم‌اوت دارد.
+- TTS با SAPI ویندوز از طریق PowerShell (بدون پکیج جدید). خروجی WAV در
+  `%APPDATA%\typi3t\tts` و فقط ۸ فایل آخر می‌ماند.
+- endpointهای جدید: `GET /api/translate/settings` (بدون کلید)،
+  `POST settings/run/test/voices/tts` و `GET /api/translate/audio` با اعتبارسنجی
+  id (`hex12.wav`) و پشتیبانی Range؛ مسیر `_serve_media` بین Studio و TTS مشترک شد.
+- دکمهٔ «ترجمه» در استودیو متن نهایی را در `sessionStorage` می‌گذارد و صفحهٔ
+  ترجمه همان را بار می‌کند؛ زبان‌ها در سرور به‌خاطر سپرده می‌شوند.
+- UI شبیه Google Translate: دو پنل، انتخاب زبان، جابه‌جایی، `Ctrl+Enter`، کپی،
+  شمارش نویسه/واژه و `Esc` برای توقف پخش. پنل provider جمع‌شو است تا صفحه شلوغ نباشد.
+
+### تأیید
+
+- **۳۷۵ تست پاس** (۳ skip). ۳۲ تست جدید در `tests/test_translate.py`: chunking،
+  اعتبارسنجی تنظیمات، store/corrupt file، ترجمهٔ واقعی با fake provider
+  (چند chunk، 401/404/timeout، نبود کلید)، Credential Manager، TTS واقعی SAPI،
+  endpointهای وب، Range و رد traversal.
+- تست دستی provider واقعی/Ollama، صدای نصب‌شده و exe نصب‌شده با کاربر است.
+
+### باقی‌مانده
+
+- [ ] ترجمهٔ فایل صوتی مستقیم (صدا → استودیو → ترجمه) و زیرنویس SRT ترجمه‌شده.
+- [ ] مدل ترجمهٔ آفلاین اختیاری (OPUS-MT/NLLB) برای کسانی که به هیچ سرویسی وصل نمی‌شوند.
+- [ ] فیچرهای پیشنهادی از Walkie (بدون کپی کد GPL): هات‌کی تک‌کلید/F-key و
+      ماوس، تاریخچهٔ دیکته، snippet، AI polish اختیاری، tinylid.
+- [ ] جست‌وجو در تاریخچهٔ Studio و خروجی دسته‌ای.
+
 
 
 
