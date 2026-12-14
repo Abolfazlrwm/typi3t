@@ -35,6 +35,14 @@
     hotkeyCapture: false,
     pingFailures: 0,
     warnedOffline: false,
+    studio: {
+      job: null,
+      running: false,
+      uploading: false,
+      pollTimer: null,
+      history: [],
+      plain: false,
+    },
   };
 
   let busyCount = 0;
@@ -172,6 +180,11 @@
     }
     window.scrollTo(0, 0);
     if (page === "models" && !state.models) refreshModels();
+    if (page === "studio") loadStudioHistory();
+    if (page !== "studio") {
+      const audio = $("#studio-audio");
+      if (audio) audio.pause();
+    }
   }
 
   // ── config ─────────────────────────────────────────────────
@@ -727,6 +740,584 @@
     setTimeout(() => window.close(), 250);
   }
 
+  // ── studio ─────────────────────────────────────────────────
+  const STUDIO_EXTENSIONS = ["wav", "mp3", "m4a", "ogg", "flac", "webm"];
+  const STUDIO_STATUS = {
+    uploaded: "آپلود شد",
+    running: "در حال رونویسی",
+    done: "آماده",
+    error: "خطا",
+    cancelled: "لغو شد",
+  };
+
+  function formatClock(seconds) {
+    const total = Math.max(0, Math.round(Number(seconds) || 0));
+    const hours = Math.floor(total / 3600);
+    const minutes = Math.floor((total % 3600) / 60);
+    const secs = total % 60;
+    const mm = String(minutes).padStart(2, "0");
+    const ss = String(secs).padStart(2, "0");
+    return hours ? hours + ":" + mm + ":" + ss : mm + ":" + ss;
+  }
+
+  function formatWhen(timestamp) {
+    try {
+      return new Intl.DateTimeFormat("fa-IR", {
+        dateStyle: "short",
+        timeStyle: "short",
+      }).format(new Date(Number(timestamp) * 1000));
+    } catch (error) {
+      return "";
+    }
+  }
+
+  function faNumber(value) {
+    return new Intl.NumberFormat("fa-IR").format(Number(value) || 0);
+  }
+
+  function autoGrow(textarea) {
+    textarea.style.height = "auto";
+    textarea.style.height = textarea.scrollHeight + 2 + "px";
+  }
+
+  function studioText() {
+    return $$("#studio-segments .seg-text")
+      .map((node) => node.value.trim())
+      .filter(Boolean)
+      .join("\n");
+  }
+
+  function updateStudioCount() {
+    const text = $$("#studio-segments .seg-text")
+      .map((node) => node.value.trim())
+      .join(" ");
+    const words = text.trim() ? text.trim().split(/\s+/).length : 0;
+    const count = $("#studio-count");
+    if (count) {
+      count.textContent =
+        faNumber($$("#studio-segments .segment").length) +
+        " قطعه · " +
+        faNumber(words) +
+        " واژه";
+    }
+  }
+
+  function studioShowRun(running) {
+    $("#studio-run").hidden = !running;
+    if (running) $("#studio-options").hidden = true;
+  }
+
+  function studioUseJob(job) {
+    state.studio.job = job;
+    $("#studio-drop").hidden = true;
+    $("#studio-upload").hidden = false;
+    $("#studio-file-name").textContent = job.name || "—";
+    $("#studio-file-duration").textContent = job.duration
+      ? formatClock(job.duration)
+      : "";
+    $("#studio-progress-bar").style.width = "100%";
+    setStatus(
+      "#studio-upload-status",
+      job.duration ? "فایل آماده است · " + formatClock(job.duration) : "فایل آماده است.",
+      "ok"
+    );
+
+    const running = job.status === "running";
+    const done = job.status === "done";
+    studioShowRun(running);
+    $("#studio-options").hidden = running || done;
+    $("#studio-editor").hidden = !done;
+    if (!running && !done) {
+      setStatus(
+        "#studio-status",
+        job.error || (job.status === "cancelled" ? "لغو شد." : ""),
+        job.status === "error" ? "bad" : job.status === "cancelled" ? "warn" : ""
+      );
+    } else if (running) {
+      setStatus("#studio-status", "", "");
+    }
+    if (done) renderStudioEditor(job);
+    renderStudioHistory();
+  }
+
+  function studioReset(keepHistory) {
+    stopStudioPoll();
+    state.studio.job = null;
+    state.studio.running = false;
+    state.studio.uploading = false;
+    state.studio.plain = false;
+    const audio = $("#studio-audio");
+    if (audio) {
+      audio.pause();
+      audio.removeAttribute("src");
+      audio.load();
+    }
+    $("#studio-drop").hidden = false;
+    $("#studio-upload").hidden = true;
+    $("#studio-options").hidden = true;
+    $("#studio-run").hidden = true;
+    $("#studio-editor").hidden = true;
+    $("#studio-file").value = "";
+    $("#studio-progress").classList.remove("indeterminate");
+    $("#studio-progress-bar").style.width = "0";
+    setStatus("#studio-upload-status", "", "");
+    setStatus("#studio-status", "", "");
+    setStatus("#studio-save-status", "", "");
+    if (!keepHistory) renderStudioHistory();
+  }
+
+  function studioUpload(file) {
+    if (!file) return;
+    if (state.studio.uploading) return;
+    const extension = (String(file.name).split(".").pop() || "").toLowerCase();
+    if (STUDIO_EXTENSIONS.indexOf(extension) < 0) {
+      toast("این پسوند پشتیبانی نمی‌شود؛ WAV یا MP3/M4A/FLAC بده.", "warn");
+      return;
+    }
+    if (file.size > 1024 * 1024 * 1024) {
+      toast("حجم فایل بیشتر از ۱ گیگابایت است.", "warn");
+      return;
+    }
+    studioReset(true);
+    state.studio.uploading = true;
+    $("#studio-drop").hidden = true;
+    $("#studio-upload").hidden = false;
+    $("#studio-file-name").textContent = file.name;
+    $("#studio-file-duration").textContent = "";
+    setStatus("#studio-upload-status", "در حال آپلود…", "");
+    $("#studio-progress").classList.remove("indeterminate");
+    $("#studio-progress-bar").style.width = "2%";
+
+    const request = new XMLHttpRequest();
+    request.open(
+      "POST",
+      "/api/studio/upload?name=" + encodeURIComponent(file.name)
+    );
+    request.setRequestHeader("Content-Type", "application/octet-stream");
+    request.upload.onprogress = (event) => {
+      if (!event.lengthComputable || !event.total) return;
+      const percent = Math.max(2, Math.round((event.loaded / event.total) * 100));
+      $("#studio-progress-bar").style.width = percent + "%";
+      setStatus(
+        "#studio-upload-status",
+        "در حال آپلود… " + faNumber(percent) + "٪",
+        ""
+      );
+    };
+    request.onerror = () => {
+      state.studio.uploading = false;
+      setStatus("#studio-upload-status", "آپلود ناموفق بود؛ دوباره تلاش کن.", "bad");
+      $("#studio-progress").classList.add("indeterminate");
+    };
+    request.onload = () => {
+      state.studio.uploading = false;
+      let data = {};
+      try {
+        data = JSON.parse(request.responseText || "{}");
+      } catch (error) {
+        data = {};
+      }
+      if (request.status !== 200 || !data.ok) {
+        setStatus(
+          "#studio-upload-status",
+          "آپلود نشد: " + (data.error || "HTTP " + request.status),
+          "bad"
+        );
+        $("#studio-progress").classList.add("indeterminate");
+        return;
+      }
+      studioUseJob(data.job);
+      loadStudioHistory();
+      $("#studio-start").focus();
+    };
+    request.send(file);
+  }
+
+  async function startStudioJob() {
+    const job = state.studio.job;
+    if (!job) return;
+    const diarize = $("#studio-diarize").checked;
+    setBusy(true);
+    try {
+      const data = await api("/api/studio/transcribe", {
+        body: {
+          id: job.id,
+          diarize: diarize,
+          speakers: diarize ? Number($("#studio-speakers").value) : -1,
+        },
+      });
+      studioUseJob(data.job);
+      studioPoll();
+      loadStudioHistory();
+    } catch (error) {
+      setStatus("#studio-status", "شروع نشد: " + error.message, "bad");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function stopStudioPoll() {
+    if (state.studio.pollTimer) {
+      clearTimeout(state.studio.pollTimer);
+      state.studio.pollTimer = null;
+    }
+  }
+
+  function studioPoll() {
+    stopStudioPoll();
+    const job = state.studio.job;
+    if (!job) return;
+    const identifier = job.id;
+    state.studio.running = true;
+    studioShowRun(true);
+    $("#studio-run-text").textContent =
+      "در حال رونویسی… " +
+      (job.diarize ? "با تفکیک گوینده. " : "") +
+      "بسته به طول فایل چند دقیقه طول می‌کشد.";
+
+    const tick = async () => {
+      if (!state.studio.job || state.studio.job.id !== identifier) return;
+      let latest;
+      try {
+        latest = (await api("/api/studio/job?id=" + encodeURIComponent(identifier))).job;
+      } catch (error) {
+        state.studio.pollTimer = setTimeout(tick, 1800);
+        return;
+      }
+      if (!state.studio.job || state.studio.job.id !== identifier) return;
+      studioUseJob(latest);
+      if (latest.status === "running") {
+        state.studio.pollTimer = setTimeout(tick, 900);
+        return;
+      }
+      state.studio.running = false;
+      loadStudioHistory();
+      if (latest.status === "done") {
+        toast("رونویسی آماده شد؛ متن را ویرایش و ذخیره کن.", "success", 6000);
+      } else if (latest.status === "cancelled") {
+        toast("رونویسی لغو شد.", "warn");
+      } else {
+        toast("رونویسی ناموفق: " + (latest.error || "خطای نامشخص"), "error", 9000);
+      }
+    };
+    state.studio.pollTimer = setTimeout(tick, 500);
+  }
+
+  async function cancelStudioJob() {
+    const job = state.studio.job;
+    if (!job || !state.studio.running) return;
+    try {
+      await api("/api/studio/cancel", { body: { id: job.id } });
+      toast("درخواست لغو فرستاده شد…", "info");
+    } catch (error) {
+      toast("لغو نشد: " + error.message, "error");
+    }
+  }
+
+  function renderStudioEditor(job) {
+    $("#studio-editor-name").textContent = job.name || "—";
+    const meta = [formatClock(job.duration)];
+    meta.push(faNumber((job.segments || []).length) + " قطعه");
+    if (job.diarize) meta.push("تفکیک گوینده");
+    $("#studio-editor-meta").textContent = meta.join(" · ");
+
+    const audio = $("#studio-audio");
+    const source = "/api/studio/audio?id=" + encodeURIComponent(job.id);
+    if (audio.getAttribute("src") !== source) {
+      audio.src = source;
+    }
+    audio.ontimeupdate = () => highlightStudioSegment(audio.currentTime);
+
+    const box = $("#studio-segments");
+    box.innerHTML = (job.segments || [])
+      .map((segment, index) => {
+        const speaker = segment.speaker
+          ? '<span class="speaker-chip">گوینده ' + faNumber(segment.speaker) + "</span>"
+          : '<span class="speaker-chip none">—</span>';
+        return (
+          '<div class="segment" data-index="' +
+          index +
+          '">' +
+          '<button type="button" class="seg-time" data-seek="' +
+          segment.start +
+          '">' +
+          formatClock(segment.start) +
+          " → " +
+          formatClock(segment.end) +
+          "</button>" +
+          speaker +
+          '<textarea class="seg-text" rows="1" dir="rtl" spellcheck="false">' +
+          escapeHtml(segment.text || "") +
+          "</textarea></div>"
+        );
+      })
+      .join("");
+
+    $$("#studio-segments .seg-text").forEach((node) => {
+      autoGrow(node);
+      node.addEventListener("input", () => {
+        autoGrow(node);
+        updateStudioCount();
+      });
+    });
+    $("#studio-plain").hidden = !state.studio.plain;
+    $("#studio-plain-text").value = studioText();
+    updateStudioCount();
+  }
+
+  function highlightStudioSegment(currentTime) {
+    const rows = $$("#studio-segments .segment");
+    if (!rows.length || !state.studio.job) return;
+    const segments = state.studio.job.segments || [];
+    let active = -1;
+    for (let index = 0; index < segments.length; index += 1) {
+      if (
+        currentTime >= segments[index].start &&
+        currentTime < segments[index].end
+      ) {
+        active = index;
+        break;
+      }
+    }
+    rows.forEach((row, index) => {
+      row.classList.toggle("playing", index === active);
+    });
+  }
+
+  function collectStudioSegments() {
+    if (!state.studio.job) return [];
+    const segments = state.studio.job.segments || [];
+    return $$("#studio-segments .segment")
+      .map((row) => {
+        const origin = segments[Number(row.dataset.index)] || {};
+        const text = row.querySelector(".seg-text").value.trim();
+        return {
+          start: origin.start || 0,
+          end: origin.end || 0,
+          speaker: origin.speaker || null,
+          text: text,
+        };
+      })
+      .filter((segment) => segment.text);
+  }
+
+  async function saveStudio() {
+    const job = state.studio.job;
+    if (!job) return;
+    const segments = collectStudioSegments();
+    if (!segments.length) {
+      toast("متنی برای ذخیره وجود ندارد.", "warn");
+      return;
+    }
+    setBusy(true);
+    try {
+      const result = await api("/api/studio/save", {
+        body: {
+          id: job.id,
+          format: $("#studio-format").value,
+          segments: segments,
+        },
+      });
+      if (result.cancelled) {
+        toast("ذخیره لغو شد.", "info");
+      } else {
+        setStatus("#studio-save-status", "ذخیره شد: " + result.path, "ok");
+        toast("فایل ذخیره شد.", "success");
+      }
+    } catch (error) {
+      setStatus("#studio-save-status", "ذخیره نشد: " + error.message, "bad");
+      toast("ذخیره نشد: " + error.message, "error", 8000);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function copyStudioText() {
+    const text = studioText();
+    if (!text) {
+      toast("متنی برای کپی نیست.", "warn");
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(text);
+      toast("متن کپی شد.", "success");
+    } catch (error) {
+      toast("کپی نشد؛ از نمای «متن یکجا» دستی انتخاب کن.", "warn", 6000);
+    }
+  }
+
+  function toggleStudioPlain() {
+    state.studio.plain = !state.studio.plain;
+    const plain = $("#studio-plain");
+    plain.hidden = !state.studio.plain;
+    if (state.studio.plain) {
+      $("#studio-plain-text").value = studioText();
+    }
+  }
+
+  async function loadStudioHistory() {
+    try {
+      const data = await api("/api/studio/history");
+      state.studio.history = data.jobs || [];
+    } catch (error) {
+      return;
+    }
+    renderStudioHistory();
+  }
+
+  function renderStudioHistory() {
+    const box = $("#studio-history");
+    if (!box) return;
+    const jobs = state.studio.history || [];
+    if (!jobs.length) {
+      box.innerHTML = '<div class="empty">هنوز فایلی رونویسی نشده است.</div>';
+      return;
+    }
+    const active = state.studio.job ? state.studio.job.id : "";
+    box.innerHTML = jobs
+      .map((job) => {
+        const badge =
+          job.status === "done"
+            ? '<span class="badge ok">آماده</span>'
+            : job.status === "running"
+            ? '<span class="badge idle">در حال کار</span>'
+            : job.status === "error"
+            ? '<span class="badge bad">خطا</span>'
+            : '<span class="badge idle">آپلود</span>';
+        return (
+          '<div class="history-item' +
+          (job.id === active ? " active" : "") +
+          '" data-studio-job="' +
+          job.id +
+          '" role="button" tabindex="0">' +
+          '<div class="history-main"><div class="history-name">' +
+          escapeHtml(job.name) +
+          '</div><div class="history-meta">' +
+          escapeHtml(formatWhen(job.created)) +
+          " · " +
+          formatClock(job.duration) +
+          "</div></div>" +
+          badge +
+          '<button type="button" class="history-del" data-studio-delete="' +
+          job.id +
+          '" title="حذف">×</button></div>'
+        );
+      })
+      .join("");
+  }
+
+  async function openStudioJob(identifier) {
+    try {
+      const data = await api("/api/studio/job?id=" + encodeURIComponent(identifier));
+      studioUseJob(data.job);
+      if (data.job.status === "running") studioPoll();
+    } catch (error) {
+      toast("فایل باز نشد: " + error.message, "error");
+    }
+  }
+
+  async function deleteStudioJob(identifier) {
+    if (!confirm("این فایل صوتی و متن آن حذف شود؟")) return;
+    try {
+      await api("/api/studio/delete", { body: { id: identifier } });
+      if (state.studio.job && state.studio.job.id === identifier) studioReset();
+      await loadStudioHistory();
+      toast("حذف شد.", "success");
+    } catch (error) {
+      toast("حذف نشد: " + error.message, "error");
+    }
+  }
+
+  function bindStudio() {
+    const drop = $("#studio-drop");
+    const input = $("#studio-file");
+    if (!drop || !input) return;
+
+    drop.addEventListener("click", () => input.click());
+    drop.addEventListener("keydown", (event) => {
+      if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        input.click();
+      }
+    });
+    ["dragenter", "dragover"].forEach((name) => {
+      drop.addEventListener(name, (event) => {
+        event.preventDefault();
+        drop.classList.add("drag");
+      });
+    });
+    ["dragleave", "drop"].forEach((name) => {
+      drop.addEventListener(name, (event) => {
+        event.preventDefault();
+        drop.classList.remove("drag");
+      });
+    });
+    drop.addEventListener("drop", (event) => {
+      const files = event.dataTransfer ? event.dataTransfer.files : null;
+      if (files && files.length) studioUpload(files[0]);
+    });
+    input.addEventListener("change", () => {
+      if (input.files && input.files.length) studioUpload(input.files[0]);
+    });
+
+    $("#studio-diarize").addEventListener("change", () => {
+      $("#studio-speakers-field").classList.toggle(
+        "disabled",
+        !$("#studio-diarize").checked
+      );
+      $("#studio-speakers").disabled = !$("#studio-diarize").checked;
+    });
+    $("#studio-speakers").disabled = true;
+
+    $("#studio-start").addEventListener("click", startStudioJob);
+    $("#studio-cancel").addEventListener("click", cancelStudioJob);
+    $("#studio-clear").addEventListener("click", () => studioReset());
+    $("#studio-again").addEventListener("click", () => {
+      $("#studio-editor").hidden = true;
+      $("#studio-options").hidden = false;
+      setStatus("#studio-status", "", "");
+    });
+    $("#studio-save").addEventListener("click", saveStudio);
+    $("#studio-copy").addEventListener("click", copyStudioText);
+    $("#studio-toggle-plain").addEventListener("click", toggleStudioPlain);
+    $("#studio-history-refresh").addEventListener("click", loadStudioHistory);
+
+    $("#studio-history").addEventListener("click", (event) => {
+      const remove = event.target.closest("[data-studio-delete]");
+      if (remove) {
+        event.stopPropagation();
+        deleteStudioJob(remove.dataset.studioDelete);
+        return;
+      }
+      const item = event.target.closest("[data-studio-job]");
+      if (item) openStudioJob(item.dataset.studioJob);
+    });
+    $("#studio-history").addEventListener("keydown", (event) => {
+      if (event.key !== "Enter") return;
+      const item = event.target.closest("[data-studio-job]");
+      if (item) openStudioJob(item.dataset.studioJob);
+    });
+
+    $("#studio-segments").addEventListener("click", (event) => {
+      const seek = event.target.closest("[data-seek]");
+      if (!seek) return;
+      const audio = $("#studio-audio");
+      const seconds = Number(seek.dataset.seek) || 0;
+      audio.currentTime = Math.max(0, seconds - 0.05);
+      audio.play().catch(() => {});
+    });
+
+    document.addEventListener("keydown", (event) => {
+      if (event.key !== "Escape" || state.hotkeyCapture) return;
+      if (state.studio.running) {
+        cancelStudioJob();
+        return;
+      }
+      const audio = $("#studio-audio");
+      if (audio && !audio.paused) audio.pause();
+    });
+  }
+
   // ── heartbeat ──────────────────────────────────────────────
   function startHeartbeat() {
     setInterval(async () => {
@@ -838,11 +1429,17 @@
       markDirty(true);
     });
 
+    bindStudio();
+
     window.addEventListener("pagehide", () => {
       try {
+        // Include the page epoch so a reload's late beacon cannot stop the
+        // server under the freshly loaded document.
+        const match = document.cookie.match(/(?:^|;\s*)typi3t_page=([^;]+)/);
+        const payload = match ? { page: match[1] } : {};
         navigator.sendBeacon(
           "/api/close",
-          new Blob(["{}"], { type: "application/json" })
+          new Blob([JSON.stringify(payload)], { type: "application/json" })
         );
       } catch (error) {
         /* best effort */

@@ -98,6 +98,29 @@ def _build_parser() -> argparse.ArgumentParser:
         help="print a protocol final event instead of plain text",
     )
     transcribe.add_argument(
+        "--timestamps",
+        action="store_true",
+        help="split on pauses and print timed segments (a JSON list with --json)",
+    )
+    transcribe.add_argument(
+        "--silence",
+        type=float,
+        default=0.6,
+        help="pause length that ends a timed segment (default: 0.6s)",
+    )
+    transcribe.add_argument(
+        "--threshold",
+        type=float,
+        default=0.02,
+        help="voiced/unvoiced RMS threshold for timed segments (default: 0.02)",
+    )
+    transcribe.add_argument(
+        "--max-segment",
+        type=float,
+        default=18.0,
+        help="longest timed segment before a forced split (default: 18s)",
+    )
+    transcribe.add_argument(
         "--diarize",
         action="store_true",
         help="label the timeline by speaker (classroom/meeting recordings)",
@@ -178,6 +201,8 @@ def _cmd_transcribe(args: argparse.Namespace) -> int:
     clip = load_wav(args.wav)
     transcriber = _make_transcriber(args)
     try:
+        if args.timestamps:
+            return _transcribe_timed(args, clip, transcriber)
         if args.diarize or args.speaker or args.speaker_ref:
             return _transcribe_diarized(args, clip, transcriber)
         text = normalize_persian(transcriber.transcribe(clip))
@@ -315,6 +340,59 @@ def _transcribe_diarized(args: argparse.Namespace, clip, transcriber) -> int:
     return 0
 
 
+def _transcribe_timed(args: argparse.Namespace, clip, transcriber) -> int:
+    """Split the file on pauses and transcribe every span (Studio/subtitles)."""
+    from .segments import SegmentOptions, split_speech
+
+    options = SegmentOptions(
+        threshold=args.threshold,
+        silence_seconds=args.silence,
+        max_seconds=args.max_segment,
+    )
+    spans = split_speech(clip, options)
+    if not spans:
+        print("error: no speech found", file=sys.stderr)
+        return 1
+
+    lines = []
+    for span in spans:
+        text = normalize_persian(
+            transcriber.transcribe(
+                AudioClip(pcm=span.pcm, sample_rate=clip.sample_rate)
+            )
+        )
+        if not args.no_fa_post:
+            text = post_process(text)
+        if text.strip():
+            lines.append(
+                {
+                    "start": round(span.start, 2),
+                    "end": round(span.end, 2),
+                    "text": text.strip(),
+                }
+            )
+
+    if args.json:
+        print(json.dumps(lines, ensure_ascii=False))
+        return 0
+
+    for line in lines:
+        print(
+            "[%s–%s] %s"
+            % (
+                _format_clock(line["start"]),
+                _format_clock(line["end"]),
+                line["text"],
+            )
+        )
+    return 0
+
+
+def _format_clock(seconds: float) -> str:
+    whole = max(0, int(seconds))
+    return "%02d:%02d" % (whole // 60, whole % 60)
+
+
 def _cmd_bench(args: argparse.Namespace) -> int:
     from .bench import run_benchmark
 
@@ -382,6 +460,15 @@ def main(argv: list[str] | None = None) -> int:
     _enable_utf8_console()
     parser = _build_parser()
     args = parser.parse_args(argv)
+
+    if args.command == "transcribe" and args.timestamps and (
+        args.diarize or args.speaker or args.speaker_ref
+    ):
+        print(
+            "error: --timestamps cannot be combined with --diarize/--speaker",
+            file=sys.stderr,
+        )
+        return 2
 
     try:
         if args.command == "transcribe":

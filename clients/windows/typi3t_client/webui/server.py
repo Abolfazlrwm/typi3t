@@ -47,11 +47,13 @@ from ..config import (
 )
 from ..settings import config_from_form, guessed_model_dir, guessed_tinyasr_dir
 from ..systemaudio import probe_loopback
-from .dialogs import pick_folder
+from .dialogs import pick_folder, save_file
+from .studio import StudioError, StudioStore, export_content
 
 ASSETS = Path(__file__).resolve().parent / "assets"
 CODE_ROOT = Path(__file__).resolve().parents[4]
 MAX_BODY_BYTES = 2 * 1024 * 1024
+MAX_UPLOAD_BYTES = 1024 * 1024 * 1024
 PAGES = ("home", "studio", "translate", "models", "settings")
 
 mimetypes.add_type("font/woff2", ".woff2")
@@ -100,6 +102,20 @@ def form_from_payload(payload: dict) -> dict:
         "overlay_style": payload.get("overlay_style") or "pill",
         "replacements": payload.get("replacements") or {},
     }
+
+
+def _int_or(value, default: int) -> int:
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return default
+
+
+def _float_or(value, default: float) -> float:
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return default
 
 
 def _dir_size(path: Path) -> int:
@@ -224,9 +240,11 @@ class WebShell:
         self.stop_event = threading.Event()
         self.last_seen = time.monotonic()
         self.closing_at: float | None = None
+        self.page_epoch = 0
         self.httpd: ThreadingHTTPServer | None = None
         self.thread: threading.Thread | None = None
         self.browser: subprocess.Popen | None = None
+        self.studio = StudioStore(self.config_file)
 
     # -- lifecycle -------------------------------------------------------
 
@@ -260,7 +278,15 @@ class WebShell:
         self.last_seen = time.monotonic()
         self.closing_at = None
 
-    def request_close(self) -> None:
+    def request_close(self, page: str | None = None) -> None:
+        """Honor a window close, but ignore a beacon from a replaced document.
+
+        Every index load bumps ``page_epoch``; the page keeps its epoch in a
+        readable cookie. A reload sends the old epoch (or races the new load),
+        so the server does not shut down under the freshly loaded page.
+        """
+        if page is not None and str(page) != str(self.page_epoch):
+            return
         self.closing_at = time.monotonic() + self.close_grace
 
     def wait(self) -> None:
@@ -406,6 +432,8 @@ class WebShell:
             if not self.token_ok(http):
                 return self._send_json(http, 401, {"ok": False, "error": "unauthorized"})
             self.touch()
+            if path == "/api/studio/audio":
+                return self._serve_studio_audio(http)
             return self._api_get(http, path)
         return self._send_json(http, 404, {"ok": False, "error": "not found"})
 
@@ -416,15 +444,20 @@ class WebShell:
         if not self.token_ok(http):
             return self._send_json(http, 401, {"ok": False, "error": "unauthorized"})
         self.touch()
+        if path == "/api/studio/upload":
+            # The body is the raw file, streamed to disk; never JSON-parsed.
+            return self._handle_upload(http)
         if path == "/api/close":
-            # ``sendBeacon`` may send an empty or non-JSON body; never parse it.
-            return self._api_post(http, path, {})
+            # ``sendBeacon`` may send an empty or non-JSON body; tolerate both.
+            return self._api_post(http, path, self._read_close(http))
         try:
             payload = self._read_json(http)
         except ValueError as exc:
             return self._send_json(http, 400, {"ok": False, "error": str(exc)})
         try:
             return self._api_post(http, path, payload)
+        except StudioError as exc:
+            return self._send_json(http, 400, {"ok": False, "error": str(exc)})
         except ConfigError as exc:
             return self._send_json(http, 400, {"ok": False, "error": str(exc)})
         except CaptureError as exc:
@@ -432,6 +465,58 @@ class WebShell:
         except Exception as exc:  # noqa: BLE001 - a bad request must not drop the socket
             print("[web] %s" % exc, file=sys.stderr, flush=True)
             return self._send_json(http, 500, {"ok": False, "error": str(exc)})
+
+    def _handle_upload(self, http: BaseHTTPRequestHandler) -> None:
+        query = parse_qs(urlparse(http.path).query)
+        name = (query.get("name") or ["audio.wav"])[0]
+        try:
+            length = int(http.headers.get("Content-Length") or 0)
+        except ValueError:
+            return self._send_json(
+                http, 400, {"ok": False, "error": "invalid Content-Length"}
+            )
+        if length <= 0:
+            return self._send_json(http, 400, {"ok": False, "error": "empty upload"})
+        if length > MAX_UPLOAD_BYTES:
+            return self._send_json(
+                http,
+                413,
+                {"ok": False, "error": "فایل بزرگ‌تر از حد مجاز (۱ گیگابایت) است."},
+            )
+        try:
+            job = self.studio.new_job(name)
+        except StudioError as exc:
+            return self._send_json(http, 400, {"ok": False, "error": str(exc)})
+        try:
+            with open(job.path, "wb") as handle:
+                remaining = length
+                while remaining > 0:
+                    chunk = http.rfile.read(min(1 << 20, remaining))
+                    if not chunk:
+                        raise StudioError("اتصال در میانهٔ آپلود قطع شد.")
+                    handle.write(chunk)
+                    remaining -= len(chunk)
+            self.studio.finish_upload(job)
+        except (OSError, StudioError) as exc:
+            self.studio.discard(job)
+            return self._send_json(http, 400, {"ok": False, "error": str(exc)})
+        return self._send_json(
+            http, 200, {"ok": True, "job": self.studio.payload(job)}
+        )
+
+    def _read_close(self, http: BaseHTTPRequestHandler) -> dict:
+        """Parse the close beacon leniently: it may be empty or truncated."""
+        try:
+            length = int(http.headers.get("Content-Length") or 0)
+        except ValueError:
+            return {}
+        if length <= 0 or length > 4096:
+            return {}
+        try:
+            data = json.loads(http.rfile.read(length).decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            return {}
+        return data if isinstance(data, dict) else {}
 
     def _read_json(self, http: BaseHTTPRequestHandler) -> dict:
         try:
@@ -503,6 +588,11 @@ class WebShell:
             "Set-Cookie",
             "typi3t_token=%s; Path=/; HttpOnly; SameSite=Strict" % self.token,
         )
+        self.page_epoch += 1
+        http.send_header(
+            "Set-Cookie",
+            "typi3t_page=%d; Path=/; SameSite=Strict" % self.page_epoch,
+        )
         http.end_headers()
         if not head:
             http.wfile.write(body)
@@ -530,9 +620,70 @@ class WebShell:
         if not head:
             http.wfile.write(body)
 
+    def _serve_studio_audio(self, http) -> None:
+        """Serve an upload with byte ranges so the player can seek."""
+        identifier = (parse_qs(urlparse(http.path).query).get("id") or [""])[0]
+        job = self.studio.get(identifier)
+        if job is None:
+            return self._send_json(http, 404, {"ok": False, "error": "not found"})
+        path = job.path
+        if not path.is_file():
+            return self._send_json(http, 404, {"ok": False, "error": "not found"})
+        try:
+            size = path.stat().st_size
+        except OSError as exc:
+            return self._send_json(http, 500, {"ok": False, "error": str(exc)})
+
+        start, end = 0, size - 1
+        status = 200
+        header = http.headers.get("Range") or ""
+        if header.startswith("bytes="):
+            spec = header[len("bytes="):].split(",")[0].strip()
+            first, _, last = spec.partition("-")
+            try:
+                if first:
+                    start = max(0, int(first))
+                    end = int(last) if last else size - 1
+                elif last:
+                    start = max(0, size - int(last))
+            except ValueError:
+                start, end = 0, size - 1
+            start = min(start, size - 1)
+            end = min(max(start, end), size - 1)
+            status = 206
+
+        length = end - start + 1
+        content_type = mimetypes.guess_type(str(path))[0] or "audio/wav"
+        http.send_response(status)
+        http.send_header("Content-Type", content_type)
+        http.send_header("Content-Length", str(length))
+        http.send_header("Accept-Ranges", "bytes")
+        http.send_header("Cache-Control", "no-store")
+        http.send_header("X-Content-Type-Options", "nosniff")
+        if status == 206:
+            http.send_header(
+                "Content-Range", "bytes %d-%d/%d" % (start, end, size)
+            )
+        http.end_headers()
+        if http.command == "HEAD":
+            return
+        try:
+            with open(path, "rb") as handle:
+                handle.seek(start)
+                remaining = length
+                while remaining > 0:
+                    chunk = handle.read(min(65536, remaining))
+                    if not chunk:
+                        break
+                    http.wfile.write(chunk)
+                    remaining -= len(chunk)
+        except (OSError, BrokenPipeError):
+            return
+
     # -- API (read) ------------------------------------------------------
 
     def _api_get(self, http, path: str) -> None:
+        query = parse_qs(urlparse(http.path).query)
         try:
             if path == "/api/config":
                 return self._send_json(http, 200, self._config_payload())
@@ -542,6 +693,19 @@ class WebShell:
                 return self._send_json(http, 200, self._models_payload())
             if path == "/api/ping":
                 return self._send_json(http, 200, {"ok": True})
+            if path == "/api/studio/history":
+                return self._send_json(
+                    http, 200, {"ok": True, "jobs": self.studio.summaries()}
+                )
+            if path == "/api/studio/job":
+                job = self.studio.get((query.get("id") or [""])[0])
+                if job is None:
+                    return self._send_json(
+                        http, 404, {"ok": False, "error": "job not found"}
+                    )
+                return self._send_json(
+                    http, 200, {"ok": True, "job": self.studio.payload(job)}
+                )
         except CaptureError as exc:
             return self._send_json(http, 200, {"ok": False, "error": str(exc)})
         return self._send_json(http, 404, {"ok": False, "error": "not found"})
@@ -560,14 +724,78 @@ class WebShell:
             return self._send_json(http, 200, {"ok": True, "path": chosen})
         if path == "/api/open-folder":
             return self._send_json(http, 200, self._open_folder(payload))
+        if path == "/api/studio/transcribe":
+            job = self.studio.start_transcription(
+                str(payload.get("id") or ""),
+                diarize=bool(payload.get("diarize")),
+                speakers=_int_or(payload.get("speakers"), -1),
+            )
+            return self._send_json(
+                http, 200, {"ok": True, "job": self.studio.payload(job)}
+            )
+        if path == "/api/studio/cancel":
+            cancelled = self.studio.cancel(str(payload.get("id") or ""))
+            return self._send_json(http, 200, {"ok": True, "cancelled": cancelled})
+        if path == "/api/studio/delete":
+            deleted = self.studio.delete(str(payload.get("id") or ""))
+            return self._send_json(http, 200, {"ok": True, "deleted": deleted})
+        if path == "/api/studio/save":
+            return self._send_json(http, 200, self._studio_save(payload))
         if path == "/api/close":
-            self.request_close()
+            self.request_close(payload.get("page"))
             return self._send_json(http, 200, {"ok": True})
         if path == "/api/quit":
             self._send_json(http, 200, {"ok": True})
             threading.Thread(target=self.stop, name="typi3t-webui-stop", daemon=True).start()
             return
         return self._send_json(http, 404, {"ok": False, "error": "not found"})
+
+    def _studio_save(self, payload: dict) -> dict:
+        job = self.studio.get(str(payload.get("id") or ""))
+        if job is None:
+            raise StudioError("job not found")
+        fmt = str(payload.get("format") or "txt").lower()
+        if fmt not in ("txt", "srt", "json"):
+            raise StudioError("unsupported export format: %s" % fmt)
+        segments = self._clean_segments(payload.get("segments"))
+        if not segments:
+            raise StudioError("متنی برای ذخیره وجود ندارد.")
+        default = Path(job.name).with_suffix("." + fmt).name
+        filters = {
+            "txt": [("متن ساده", "*.txt")],
+            "srt": [("زیرنویس SubRip", "*.srt")],
+            "json": [("JSON", "*.json")],
+        }[fmt]
+        target = save_file(default, filters)
+        if not target:
+            return {"ok": True, "cancelled": True}
+        content = export_content(fmt, job.name, segments, job.duration)
+        try:
+            Path(target).write_text(content, encoding="utf-8")
+        except OSError as exc:
+            raise StudioError("ذخیره نشد: %s" % exc) from exc
+        return {"ok": True, "path": target}
+
+    @staticmethod
+    def _clean_segments(raw) -> list[dict]:
+        if not isinstance(raw, list):
+            return []
+        cleaned = []
+        for entry in raw[:10000]:
+            if not isinstance(entry, dict):
+                continue
+            text = str(entry.get("text") or "").strip()
+            if not text:
+                continue
+            cleaned.append(
+                {
+                    "start": max(0.0, _float_or(entry.get("start"), 0.0)),
+                    "end": max(0.0, _float_or(entry.get("end"), 0.0)),
+                    "speaker": entry.get("speaker") or None,
+                    "text": text,
+                }
+            )
+        return cleaned
 
     # -- payloads --------------------------------------------------------
 

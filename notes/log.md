@@ -764,6 +764,66 @@ MVP فاز ۱ با یک کلاینت بومی پایتون پیاده شد تا 
 - [ ] ترجمه: provider آنلاین سازگار OpenAI/Ollama + آفلاین اختیاری، TTS با SAPI.
 - [ ] بازبینی بصری وردپرس پنجرهٔ `--app` (ارتفاع/اسکرول) روی نمایشگرهای مختلف.
 
+---
+
+## ۲۰۲۶-۱۲-۱۴ - استودیو و برش زمانی
+
+### تصمیم‌ها
+
+- برش روی مکث در خود هسته (`core/voicecore/segments.py`) انجام می‌شود، نه با
+  تکیه بر diarization: `transcribe --timestamps --json` لیست `{start,end,text}`
+  می‌دهد و هر مکث (پیش‌فرض ۰٫۶ ثانیه) یک قطعه را می‌بندد؛ طول هر قطعه با
+  `--max-segment` (۱۸ ثانیه) محدود می‌شود. `--timestamps` با
+  `--diarize/--speaker/--speaker-ref` ترکیب نمی‌شود و با کد ۲ رد می‌شود.
+- رونویسی Studio همیشه از طریق subprocess هسته است (`typi3t-core transcribe` یا
+  `python -m voicecore`) چون `voicecore` داخل exe کلاینت نیست. همان
+  backend/model_dir/tinyasr از `client.json` به هسته پاس داده می‌شود.
+- آپلود streaming با `Content-Length` و سقف ۱ گیگابایت (جدا از
+  `MAX_BODY_BYTES=2MB` بقیهٔ API)؛ نام نمایشی sanitize می‌شود و نام فایل روی دیسک
+  یک id تصادفی است تا تداخل/possible traversal نباشد.
+- خروجی TXT/SRT/JSON سمت سرور ساخته می‌شود (زمان‌ها از UI می‌آیند) و Save As با
+  دیالوگ بومی `GetSaveFileNameW` است؛ در تست‌ها این تابع mock می‌شود.
+- تاریخچه در `%APPDATA%\typi3t\studio\history.json` با سقف ۲۵ job؛ فایل صوتی هر
+  job در `studio\audio`. jobهایی که هنگام بسته‌شدن در حالت running بوده‌اند بعد
+  از restart با وضعیت error و پیام روشن برمی‌گردند.
+
+### تغییرها
+
+- `core/voicecore/segments.py`: `SegmentOptions`، `SpeechSpan`، `split_speech`
+  (RMS پنجره‌ای، ادغام burst کوتاه، split اجباری قطعهٔ بلند).
+- `core/voicecore/cli.py`: `--timestamps`، `--silence`، `--threshold`،
+  `--max-segment`؛ خروجی JSON یا خطوط `[mm:ss–mm:ss]`.
+- `webui/studio.py`: store، اعتبارسنجی WAV/ffmpeg، خروجی‌ها، worker thread،
+  cancel با terminate، payload/summary/history.
+- `webui/dialogs.py`: `save_file` بومی برای خروجی.
+- `server.py`: `/api/studio/upload` (streamed)، `transcribe`، `cancel`، `delete`،
+  `history`، `job`، `save`، `audio` (Range/206)؛ `MAX_UPLOAD_BYTES`.
+- UI استودیو: drag&drop، progress، گزینهٔ تفکیک گوینده، ادیتور قطعه‌ای با seek و
+  هایلایت، شمارش قطعه/واژه، نمای «متن یکجا»، خروجی، تاریخچه، `Esc` = لغو.
+- رفع باگ reload: هر بارگذاری صفحه یک «نسل» در کوکی `typi3t_page` می‌گیرد و
+  beacon کهنه سرور را نمی‌بندد؛ `touch()` همان pending close را لغو می‌کند.
+  همچنین `[hidden]{display:none!important}` تا کلاس‌های `display:flex/grid`
+  بخش‌های مخفی استودیو را نشان ندهند.
+- صفحهٔ `page-studio` از حالت «به‌زودی» درآمد و دکمهٔ «برو به استودیو» در خانه
+  فعال شد؛ `PAGES` همان قبلی است و `ui --page studio` کار می‌کند.
+
+### تأیید
+
+- **۳۴۳ تست پاس** (۲ skip). ۲۳ تست جدید در `tests/test_studio.py` (برش و
+  CLI، خروجی txt/srt/json، safe_name، store/history، parse، آپلود/رد پسوند،
+  Range، رونویسی با backend=fake، save با mock دیالوگ، delete) و یک تست epoch
+  در `tests/test_webui.py`.
+- تست واقعی مرورگر (Edge/Chromium داخلی): آپلود WAV، رونویسی fake با ۲ قطعه،
+  پخش و seek روی قطعه، نمای متن یکجا، تاریخچه و reload بدون بسته‌شدن سرور.
+- Save As بومی، ffmpeg و exe نصب‌شده را کاربر دستی تست می‌کند.
+
+### باقی‌مانده
+
+- [ ] ترجمهٔ متن/صدا: provider سازگار OpenAI/Ollama + آفلاین اختیاری، TTS با SAPI.
+- [ ] فیچرهای پیشنهادی از Walkie (بدون کپی کد GPL): هات‌کی تک‌کلید/F-key و
+      ماوس، تاریخچهٔ دیکته، snippet، AI polish اختیاری، tinylid.
+- [ ] جست‌وجو در تاریخچهٔ Studio و خروجی دسته‌ای.
+
 
 
 

@@ -87,3 +87,71 @@ def _browse(initial: str, title: str) -> str | None:
         if pidl_root:
             ole32.CoTaskMemFree(pidl_root)
         ole32.CoUninitialize()
+
+
+def save_file(
+    initial_name: str = "",
+    filters: list[tuple[str, str]] | None = None,
+    title: str = "ذخیرهٔ متن",
+) -> str | None:
+    """Show the native Save As dialog and return the chosen path (or None)."""
+    if os.name != "nt":
+        return None
+    try:
+        return _save(initial_name, filters or [("متن", "*.txt")], title)
+    except Exception:  # noqa: BLE001 - exporting must never crash the shell
+        return None
+
+
+def _save(initial_name: str, filters: list[tuple[str, str]], title: str) -> str | None:
+    from ctypes import wintypes
+
+    class OPENFILENAMEW(ctypes.Structure):
+        _fields_ = [
+            ("lStructSize", wintypes.DWORD),
+            ("hwndOwner", wintypes.HWND),
+            ("hInstance", wintypes.HINSTANCE),
+            ("lpstrFilter", wintypes.LPCWSTR),
+            ("lpstrCustomFilter", wintypes.LPWSTR),
+            ("nMaxCustFilter", wintypes.DWORD),
+            ("nFilterIndex", wintypes.DWORD),
+            ("lpstrFile", wintypes.LPWSTR),
+            ("nMaxFile", wintypes.DWORD),
+            ("lpstrFileTitle", wintypes.LPWSTR),
+            ("nMaxFileTitle", wintypes.DWORD),
+            ("lpstrInitialDir", wintypes.LPCWSTR),
+            ("lpstrTitle", wintypes.LPCWSTR),
+            ("Flags", wintypes.DWORD),
+            ("nFileOffset", wintypes.WORD),
+            ("nFileExtension", wintypes.WORD),
+            ("lpstrDefExt", wintypes.LPCWSTR),
+            ("lCustData", wintypes.LPARAM),
+            ("lpfnHook", ctypes.c_void_p),
+            ("lpTemplateName", wintypes.LPCWSTR),
+            ("pvReserved", ctypes.c_void_p),
+            ("dwReserved", wintypes.DWORD),
+            ("FlagsEx", wintypes.DWORD),
+        ]
+
+    comdlg32 = ctypes.WinDLL("comdlg32", use_last_error=True)
+    user32 = ctypes.WinDLL("user32", use_last_error=True)
+    comdlg32.GetSaveFileNameW.argtypes = [ctypes.POINTER(OPENFILENAMEW)]
+    comdlg32.GetSaveFileNameW.restype = wintypes.BOOL
+    user32.GetForegroundWindow.restype = wintypes.HWND
+
+    pattern = "".join("%s\0%s\0" % (label, glob) for label, glob in filters) + "\0"
+    buffer = ctypes.create_unicode_buffer(initial_name or "", 1024)
+    info = OPENFILENAMEW()
+    info.lStructSize = ctypes.sizeof(OPENFILENAMEW)
+    info.hwndOwner = user32.GetForegroundWindow()
+    info.lpstrFilter = pattern
+    info.lpstrFile = ctypes.cast(buffer, wintypes.LPWSTR)
+    info.nMaxFile = len(buffer)
+    info.lpstrTitle = title
+    info.lpstrDefExt = filters[0][1].lstrip("*.") if filters else "txt"
+    # Explorer style | ask before overwrite | must exist | keep the cwd
+    info.Flags = 0x00080000 | 0x00000002 | 0x00000800 | 0x00000008
+
+    if not comdlg32.GetSaveFileNameW(ctypes.byref(info)):
+        return None
+    return buffer.value or None

@@ -203,6 +203,18 @@ class WebShellTests(unittest.TestCase):
         self.assertEqual(response.status, 200)
         self.assertIsNotNone(self.shell.closing_at)
 
+    def test_close_from_a_replaced_document_is_ignored(self):
+        self.get("/")
+        stale = self.shell.page_epoch
+        self.get("/")  # a reload bumps the epoch
+        self.assertGreater(self.shell.page_epoch, stale)
+
+        self.post("/api/close", {"page": stale})
+        self.assertIsNone(self.shell.closing_at)
+
+        self.post("/api/close", {"page": self.shell.page_epoch})
+        self.assertIsNotNone(self.shell.closing_at)
+
 
 class BrowserTests(unittest.TestCase):
     def test_browser_candidates_are_executables(self):

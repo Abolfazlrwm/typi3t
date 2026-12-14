@@ -33,7 +33,6 @@
       <button class="nav-item" data-page="studio">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 15v-2a8 8 0 0 1 16 0v2"/><rect x="3" y="14" width="4" height="7" rx="1.6"/><rect x="17" y="14" width="4" height="7" rx="1.6"/><path d="M7 21h10"/></svg>
         <span>استودیو</span>
-        <em class="tag">به‌زودی</em>
       </button>
       <button class="nav-item" data-page="translate">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3c2.6 2.7 4 5.7 4 9s-1.4 6.3-4 9c-2.6-2.7-4-5.7-4-9s1.4-6.3 4-9Z"/></svg>
@@ -106,7 +105,7 @@
           <div>
             <h3>استودیو</h3>
             <p>فایل صوتی را بکش و رها کن؛ رونویسی با تایم‌استمپ، دیاریزیشن و ادیتور RTL. خروجی txt / srt / json.</p>
-            <button class="link-btn" data-page="studio">پیش‌نمایش بخش ←</button>
+            <button class="link-btn" data-page="studio">برو به استودیو ←</button>
           </div>
         </article>
         <article class="card next-card">
@@ -124,21 +123,88 @@
 
     <!-- ── Studio ───────────────────────────────────────────── -->
     <section class="page" id="page-studio">
-      <div class="card coming">
-        <div class="coming-badge">فاز بعدی</div>
-        <h2>استودیو رونویسی</h2>
-        <p>قلب پردازش دسته‌ای typi3t. هستهٔ آن از قبل وجود دارد (<code>transcribe --diarize</code>)؛ این صفحه جریان کار را ساده می‌کند.</p>
-        <div class="dropzone" id="studio-drop">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4"/><path d="m7 9 5-5 5 5"/><path d="M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></svg>
-          <strong>فایل صوتی را اینجا رها کن</strong>
-          <span>WAV / FLAC / OGG — MP3 و M4A پس از افزودن ffmpeg</span>
+      <div class="studio-grid">
+        <div class="card studio-drop-card">
+          <input type="file" id="studio-file" accept=".wav,.mp3,.m4a,.ogg,.flac,.webm" hidden>
+          <div class="dropzone" id="studio-drop" role="button" tabindex="0">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4"/><path d="m7 9 5-5 5 5"/><path d="M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></svg>
+            <strong>فایل صوتی را بکش و رها کن، یا کلیک کن</strong>
+            <span>WAV مستقیم · MP3 / M4A / FLAC با ffmpeg · تا ۱ گیگابایت</span>
+          </div>
+
+          <div class="studio-upload" id="studio-upload" hidden>
+            <div class="studio-file-row">
+              <span class="studio-file-name" id="studio-file-name">—</span>
+              <span class="muted" id="studio-file-duration"></span>
+            </div>
+            <div class="progress" id="studio-progress"><i id="studio-progress-bar"></i></div>
+            <div class="status-line" id="studio-upload-status"></div>
+          </div>
+
+          <div class="studio-options" id="studio-options" hidden>
+            <label class="check-row">
+              <input type="checkbox" id="studio-diarize">
+              <span>تفکیک گوینده (کلاس / مصاحبه)</span>
+            </label>
+            <label class="field inline small-field" id="studio-speakers-field">
+              <span>تعداد گوینده</span>
+              <select id="studio-speakers">
+                <option value="-1">خودکار</option>
+                <option value="2">۲</option>
+                <option value="3">۳</option>
+                <option value="4">۴</option>
+              </select>
+            </label>
+            <button type="button" class="btn primary" id="studio-start">شروع رونویسی</button>
+            <button type="button" class="btn ghost" id="studio-clear">فایل دیگر</button>
+          </div>
+
+          <div class="studio-run" id="studio-run" hidden>
+            <div class="progress indeterminate"><i></i></div>
+            <span id="studio-run-text">در حال رونویسی… بسته به طول فایل چند دقیقه طول می‌کشد.</span>
+            <button type="button" class="btn ghost small" id="studio-cancel">لغو (Esc)</button>
+          </div>
+          <div class="status-line" id="studio-status"></div>
         </div>
-        <div class="steps">
-          <div class="step"><b>۱</b><span>آپلود و صف</span></div>
-          <div class="step"><b>۲</b><span>رونویسی + گوینده</span></div>
-          <div class="step"><b>۳</b><span>ویرایش متن</span></div>
-          <div class="step"><b>۴</b><span>ذخیرهٔ txt / srt / json</span></div>
+
+        <aside class="card studio-history-card">
+          <div class="card-title">
+            <h3>تاریخچه</h3>
+            <button type="button" class="btn ghost small" id="studio-history-refresh">به‌روزرسانی</button>
+          </div>
+          <div id="studio-history" class="studio-history">
+            <div class="empty">هنوز فایلی رونویسی نشده است.</div>
+          </div>
+        </aside>
+      </div>
+
+      <div class="card studio-editor" id="studio-editor" hidden>
+        <div class="editor-head">
+          <div class="editor-title">
+            <h3 id="studio-editor-name">—</h3>
+            <span class="muted" id="studio-editor-meta"></span>
+          </div>
+          <audio id="studio-audio" controls preload="metadata"></audio>
         </div>
+        <div class="editor-toolbar">
+          <span class="muted" id="studio-count"></span>
+          <div class="toolbar-spacer"></div>
+          <button type="button" class="btn ghost small" id="studio-again">رونویسی دوباره</button>
+          <button type="button" class="btn ghost small" id="studio-copy">کپی متن</button>
+          <button type="button" class="btn ghost small" id="studio-toggle-plain">متن یکجا</button>
+          <select id="studio-format" class="compact" aria-label="قالب ذخیره">
+            <option value="txt">TXT</option>
+            <option value="srt">SRT</option>
+            <option value="json">JSON</option>
+          </select>
+          <button type="button" class="btn primary small" id="studio-save">ذخیره…</button>
+        </div>
+        <div id="studio-segments" class="segments"></div>
+        <div id="studio-plain" class="studio-plain" hidden>
+          <textarea id="studio-plain-text" dir="rtl" readonly spellcheck="false"></textarea>
+          <div class="hint">متن کامل برای مرور و کپی؛ ویرایش هر قطعه در فهرست بالا انجام می‌شود تا زمان‌ها و SRT درست بمانند.</div>
+        </div>
+        <div class="status-line" id="studio-save-status"></div>
       </div>
     </section>
 
