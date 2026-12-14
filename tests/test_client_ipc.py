@@ -2,14 +2,16 @@ import sys
 import unittest
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "core"))
-sys.path.insert(0, str(ROOT / "clients" / "windows"))
+# Under `python -I`, exercise the installed wheels without shadowing them
+# with the checkout (which always has the protocol schema on disk).
+if not sys.flags.isolated:
+    ROOT = Path(__file__).resolve().parents[1]
+    sys.path.insert(0, str(ROOT / "core"))
+    sys.path.insert(0, str(ROOT / "clients" / "windows"))
 
-from voicecore.asr import FakeTranscriber  # noqa: E402
-from voicecore.server import VoiceServer  # noqa: E402
-
-from typi3t_client.ipc import CoreError, VoiceClient  # noqa: E402
+from typi3t_client.ipc import CoreError, VoiceClient
+from voicecore.asr import FakeTranscriber
+from voicecore.server import VoiceServer
 
 
 class IpcClientTests(unittest.IsolatedAsyncioTestCase):

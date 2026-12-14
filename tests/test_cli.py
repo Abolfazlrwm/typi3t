@@ -6,12 +6,13 @@ import tempfile
 import unittest
 from array import array
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "core"))
 
-from voicecore.audio import write_wav  # noqa: E402
-from voicecore.cli import main  # noqa: E402
+from voicecore.audio import write_wav
+from voicecore.cli import main
 
 
 class CliTests(unittest.TestCase):
@@ -113,7 +114,11 @@ class CliTests(unittest.TestCase):
         self.assertEqual(code, 2)
         self.assertIn("diarization model missing", err.getvalue())
 
-    def test_broken_models_are_reported(self):
+    @mock.patch("voicecore.diarize._sherpa")
+    def test_broken_models_are_reported(self, load_sherpa):
+        # Exercise the model-load failure even without the optional ASR runtime.
+        loader = load_sherpa.return_value.OfflineSpeakerDiarization
+        loader.side_effect = RuntimeError("invalid model data")
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "sample.wav"
             write_wav(path, b"\x00\x00" * 16000)
@@ -132,8 +137,9 @@ class CliTests(unittest.TestCase):
                         tmp,
                     ]
                 )
+        loader.assert_called_once()
         self.assertEqual(code, 1)
-        self.assertIn("diarization", err.getvalue())
+        self.assertIn("cannot load diarization models: invalid model data", err.getvalue())
 
     def test_settings_command_spawns_the_same_client(self):
         sys.path.insert(0, str(ROOT / "clients" / "windows"))
