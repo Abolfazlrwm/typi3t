@@ -1,16 +1,27 @@
 # تست‌های typi3t
 
-> وضعیت: **۹۹ تست پاس + ۲ تست live** — contract، schema، WAV، متن، session، CLI، bench، IPC، کلاینت ویندوز، overlay، push-to-talk و تزریق.
+[گردش کار CI](../.github/workflows/ci.yml) روی هر درخواست ادغام و هر تغییر `main`، ارتباط کلاینت و هستهٔ نصب‌شده را در لینوکس و ویندوز بررسی می‌کند. مجموعهٔ کامل تست‌ها روی ویندوز اجرا می‌شود.
 
-## اجرا
+## توسعه در ویندوز
 
 ```powershell
 python -m venv .venv
-.venv\Scripts\activate
-pip install -e ".[server]"
-pip install -e "clients\windows[ui]"
+.\.venv\Scripts\Activate.ps1
+python -m pip install -e ".[server]" -e "./clients/windows[ui]"
 python -m unittest discover -s tests -v
 ```
+
+## بررسی بستهٔ نصب‌شده
+
+تست‌ها در حالت عادی کد را از مخزن می‌خوانند. برای اطمینان از اینکه قرارداد پروتکل همراه بسته منتشر می‌شود، از ریشهٔ مخزن با یک محیط مجازی **تازه و بدون نصب ویرایش‌پذیر** اجرا کنید:
+
+```powershell
+python -m pip install ".[server]" "./clients/windows[ui]"
+python -m pip check
+python -I tests/test_client_ipc.py -v
+```
+
+در حالت `-I` این تست مسیرهای سورس را به `sys.path` اضافه نمی‌کند. سرور محلی با مدل آزمایشی `fake` بالا می‌آید و کلاینت از طریق WebSocket یک ثانیه سکوت می‌فرستد و متن فارسی را بررسی می‌کند. میکروفن و مدل واقعی لازم نیست.
 
 ## تست‌های live (اختیاری)
 

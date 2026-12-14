@@ -1,8 +1,10 @@
 # typi3t
 
-**تایپ صوتی در هر جا.** یک هستهٔ صوتی محلی (local voice core) + کلاینت‌های نازک برای ویندوز، اندروید و وب.
+[![CI](https://github.com/harazbeton/typi3t/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/harazbeton/typi3t/actions/workflows/ci.yml)
 
-> وضعیت: **فاز ۱ در حال اجرا** — هسته، پروتکل v1، CLI و کلاینت بومی ویندوز کار می‌کنند؛ پوستهٔ Tauri و overlay هنوز شروع نشده‌اند.
+**تایپ صوتی فارسی در هر برنامه.** در ویندوز کلید میان‌بر را نگه دارید، صحبت کنید و متن را همان‌جا که نشانگر قرار دارد ببینید. تشخیص گفتار با مدل محلی انجام می‌شود.
+
+[شروع سریع](#شروع-سریع) · [کلاینت ویندوز](clients/windows/README.md) · [اجرای تست‌ها](tests/README.md) · [پروتکل](protocol/v1/README.md)
 
 ---
 
@@ -10,10 +12,10 @@
 
 به‌جای یک اپ مستقل دیگر، typi3t یک **هستهٔ مشترک** می‌سازد که هر جا نشانگر (caret) هست، صدا را به متن تبدیل می‌کند و همان‌جا تایپ می‌کند:
 
-- **ویندوز:** دکمهٔ شناور + دیکته در Notepad، مرورگر، VS Code و …
-- **اندروید:** صفحه‌کلید صوتی (IME) + حباب شناور
-- **وب:** افزونهٔ مرورگر برای فیلدهای متنی
-- **وب دمو:** رابط Flask برای آزمایش pipeline
+- **ویندوز:** دیکته با میان‌بر سراسری، پیش‌نمایش شناور و تنظیمات محلی
+- **استودیو:** رونویسی فایل، ویرایش قطعه‌های زمان‌دار و خروجی TXT، SRT و JSON
+- **خط فرمان:** رونویسی WAV، تفکیک گوینده و سنجش تأخیر
+- **در نقشهٔ راه:** صفحه‌کلید اندروید و افزونهٔ مرورگر
 
 هسته هیچ UI ندارد؛ کلاینت‌ها UI، ضبط صدا و تزریق متن (text injection) را انجام می‌دهند.
 
@@ -33,6 +35,7 @@
 ## مستندات
 
 - [معماری کامل](docs/architecture.md) — مؤلفه‌ها، پروتکل v1، امنیت، ریسک‌ها و نقشهٔ راه
+- [هسته و مدل‌های گفتار](core/README.md)
 - [پروتکل v1](protocol/v1/README.md)
 - [تصمیمات معماری (ADR)](docs/decisions/README.md)
 
@@ -50,16 +53,11 @@ typi3t/
 ├─ core/
 │  └─ voicecore/             # هستهٔ بدون UI (Python)
 ├─ clients/
-│  ├─ windows-tauri/
-│  ├─ android-ime/
-│  ├─ browser-ext/
-│  └─ web-demo/
-├─ tests/                    # contract / latency / e2e
+│  └─ windows/               # کلاینت بومی، رابط وب محلی و بسته‌بندی
+├─ tests/                    # تست‌های هسته، پروتکل و کلاینت
 ├─ notes/                    # لاگ تصمیم‌ها و کارهای باقی‌مانده
 └─ README.md
 ```
-
-پوشه‌های `core/` و `clients/` فعلاً فقط مستندات برنامه‌ریزی دارند.
 
 ---
 
@@ -78,45 +76,33 @@ typi3t/
 
 ---
 
-## پیش‌نیازهای توسعه (برای فازهای بعد)
+## شروع سریع
 
-- Python 3.12+
-- Node.js 20+ (برای کلاینت‌های وب/Tauri)
-- Rust + Tauri (برای ویندوز)
-- Android Studio + Kotlin (برای IME اندروید)
-
-در فاز ۰ فقط پایتون برای daemon و تست‌های contract لازم است.
-
----
-
-## شروع سریع (فاز ۰)
+برای آزمایش هسته به **پایتون ۳.۱۱ یا جدیدتر** نیاز دارید. در PowerShell از ریشهٔ مخزن اجرا کنید؛ این مرحله به میکروفن، فایل صوتی یا مدل نیاز ندارد:
 
 ```powershell
 python -m venv .venv
-.venv\Scripts\activate
-pip install -e ".[server]"
+.\.venv\Scripts\Activate.ps1
+python -m pip install ".[server]"
+python -m voicecore serve --backend fake
 ```
 
-دیکتهٔ یک فایل WAV با بک‌اند آزمایشی:
+خط `READY` یعنی سرور محلی آماده است. نشانی چاپ‌شده حاوی توکن اتصال است؛ آن را منتشر نکنید. با `Ctrl+C` سرور را متوقف کنید.
+
+برای بررسی مسیر پردازش یک فایل WAV با پاسخ ثابت:
 
 ```powershell
 python -m voicecore transcribe path\to\audio.wav --backend fake --text "سلام، این یک تست است." --json
 ```
 
-اجرای پل محلی WebSocket (فاز ۰):
+برای **رونویسی واقعی**، مسیر فایل و پوشهٔ مدل Shenava (شامل `model.onnx` و `tokens.txt`) را جایگزین کنید:
 
 ```powershell
-python -m voicecore serve --backend fake --token test
-```
-
-برای بک‌اند محلی Shenava:
-
-```powershell
-pip install -e ".[server,asr]"
+python -m pip install ".[server,asr]"
 python -m voicecore transcribe path\to\audio.wav --backend shenava --model-dir path\to\shenava
 ```
 
-> بک‌اند `fake` فقط برای تست دودی است؛ برای دیکتهٔ واقعی از `shenava` یا آداپتر ابری (فاز ۲) استفاده می‌شود.
+برای توسعه و بررسی نصب بستهٔ نهایی، [راهنمای تست‌ها](tests/README.md) را ببینید.
 
 ### سنجش تأخیر (latency)
 
@@ -135,10 +121,11 @@ python -m voicecore bench path\to\audio.wav --backend shenava --model-dir path\t
 
 ### کلاینت ویندوز (فاز ۱)
 
+پس از نصب هسته با گزینهٔ `asr`، راه‌انداز می‌تواند هسته و کلاینت را با هم اجرا کند و توکن اتصال را بسازد:
+
 ```powershell
-pip install -e "clients\windows[ui]"
-python -m voicecore serve --port 8765 --token test --backend shenava --model-dir path\to\shenava
-python -m typi3t_client --config path\to\client.json run
+python -m pip install "./clients/windows[ui]"
+python -m typi3t_client.launcher --backend shenava --model-dir path\to\shenava run
 ```
 
 - هات‌کی پیش‌فرض `ctrl+alt+space` در حالت **push-to-talk** (نگه دار = ضبط، رها کن = پایان) و تزریق با `SendInput`.
@@ -167,7 +154,7 @@ python -m typi3t_client --config path\to\client.json run
 ## امنیت
 
 - ضبط بدون نشانگر بصری ممنوع.
-- صدا/متن پیش‌فرض ذخیره نمی‌شود.
+- تاریخچهٔ دیکته در ویندوز به‌صورت محلی ذخیره می‌شود؛ برای غیرفعال کردن آن `save_history` را روی `false` بگذارید. فایل‌های استودیو تاریخچهٔ جداگانه دارند.
 - تزریق در فیلدهای رمز، secure desktop و صفحهٔ قفل ممنوع است.
 - کلیدهای API فقط در keychain سیستم‌عامل.
 - IPC محلی با توکن و محدود به کاربر جاری.
